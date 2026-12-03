@@ -6,12 +6,16 @@ import {
   type ReactionEvent,
   type ThreadInfo,
 } from "panindigan-automate";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import type { AppConfig, ResolvedSecrets } from "../config/index.js";
 import type { AppLogger } from "../logging/logger.js";
 import type { DatabaseBundle } from "../databases/index.js";
 import type { DatabaseHealth } from "../databases/types.js";
 import { readEnvironment } from "../utils/env.js";
 import { buildClientOptions, parseAndValidateAppState } from "./adapter.js";
+import { DurableSessionStorage } from "./session-storage.js";
 import { GroupRegistry } from "./group-registry.js";
 
 export type IncomingEvent =
@@ -110,10 +114,39 @@ export class MessengerGateway {
           `Environment variable ${this.config.messenger.authentication.appStateEnv} is not set`,
         );
       }
-      const credentials = parseAndValidateAppState(raw, this.logger);
-      const client = new MessengerClient(buildClientOptions(this.config, this.secrets, this.databases, this.logger));
+      // Validate early for clear errors, but prefer the durable persisted session
+      // (which contains background-refreshed cookies) over a stale env AppState.
+      parseAndValidateAppState(raw, this.logger);
+      const sessionDir = path.resolve(process.cwd(), "data", "session");
+      mkdirSync(sessionDir, { recursive: true });
+      const envAppStatePath = path.join(sessionDir, "appstate.env.json");
+      const envHash = createHash("sha256").update(raw).digest("hex");
+      const sessionStorage = new DurableSessionStorage(sessionDir, this.databases, this.logger);
+      const previousHash = await sessionStorage.get<string>("env_appstate_sha256");
+      const persistedSession = await sessionStorage.get<{ savedAt?: number }>("session");
+      const persistedSavedAt =
+        typeof persistedSession?.savedAt === "number" ? persistedSession.savedAt : 0;
+
+      writeFileSync(envAppStatePath, raw, "utf8");
+      if (previousHash === envHash && persistedSavedAt > 0) {
+        // Env AppState unchanged: keep file older than persisted refresh so
+        // SessionManager prefers the refreshed durable session.
+        const oldMtime = new Date(Math.max(0, persistedSavedAt - 60_000));
+        try {
+          utimesSync(envAppStatePath, oldMtime, oldMtime);
+        } catch {
+          // best-effort; login can still proceed
+        }
+      } else {
+        // Env AppState changed (or no persisted session): let this file win.
+        await sessionStorage.set("env_appstate_sha256", envHash);
+      }
+
+      const client = new MessengerClient(
+        buildClientOptions(this.config, this.secrets, this.databases, this.logger),
+      );
       this.wireClient(client);
-      const result = await client.login(credentials);
+      const result = await client.login(envAppStatePath);
       if (this.stopped) {
         await client.logout().catch(() => undefined);
         return;
