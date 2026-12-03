@@ -7,11 +7,11 @@
     "debugMode": false
   },
   "identity": {
-    "botName": "Panindigan Bot",
+    "botName": "One love",
     "commandPrefix": "!",
     "updateGroupNickname": true,
     "publisher": {
-      "name": "Panindigan Development Team",
+      "name": "Nazzel Development",
       "profileUrl": "",
       "contactEmailEnv": "PANINDIGAN_CONTACT_EMAIL"
     }
@@ -109,8 +109,8 @@
     }
   },
   "webDashboard": {
-    "enabled": false,
-    "host": "127.0.0.1",
+    "enabled": true,
+    "host": "0.0.0.0",
     "port": 3001,
     "sessionLifetimeMs": 86400000,
     "sessionSecretEnv": "DASHBOARD_SESSION_SECRET"
