@@ -73,7 +73,17 @@
         "maximumConnections": 10,
         "idleTimeoutMs": 30000,
         "connectionTimeoutMs": 10000
-      }
+      },
+      "aiven": {
+        "enabled": false,
+        "connectionStringEnv": "AIVEN_POSTGRES_DATABASE_URL",
+        "tls": {
+          "caCertPath": "ca/ca.pem",
+          "caCertPathEnv": "AIVEN_POSTGRES_CA_CERT_PATH",
+          "rejectUnauthorized": true
+        }
+      },
+      "failoverToAiven": false
     },
     "turso": {
       "enabled": true,

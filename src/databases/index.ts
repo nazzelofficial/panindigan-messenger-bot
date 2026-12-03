@@ -87,24 +87,68 @@ export class DatabaseManager {
     const { databases } = this.config;
 
     if (databases.postgresql.enabled) {
-      await this.stage("PostgreSQL", async () => {
-        this.bundle.postgres = new PostgresClient(this.secrets.postgresUrl!, this.config);
-        await this.bundle.postgres.connect();
-        await new PostgresMigrator(this.bundle.postgres, this.logger).migrate();
-        this.bundle.users = new UserRepository(this.bundle.postgres);
-        this.bundle.groups = new GroupRepository(this.bundle.postgres);
-        this.bundle.audit = new AuditRepository(this.bundle.postgres);
-        this.bundle.economy = new EconomyRepository(this.bundle.postgres);
-        this.bundle.bank = new BankRepository(this.bundle.postgres);
-        this.bundle.leveling = new LevelingRepository(this.bundle.postgres);
-        this.bundle.moderation = new ModerationRepository(this.bundle.postgres);
-        this.bundle.ai = new AiRepository(this.bundle.postgres);
-        this.bundle.maintenance = new MaintenanceRepository(this.bundle.postgres);
-        this.bundle.announcements = new AnnouncementRepository(this.bundle.postgres);
-        this.bundle.automation = new AutomationRepository(this.bundle.postgres);
-        this.bundle.scheduler = new SchedulerRepository(this.bundle.postgres);
-      });
-      this.logger.info("PostgreSQL connected and migrations verified");
+      const initializePostgres = async (
+        profileName: string,
+        connectionString: string,
+        ssl?: { ca: string; rejectUnauthorized: boolean },
+      ): Promise<void> => {
+        const client = new PostgresClient(connectionString, this.config, {
+          profileName,
+          ...(ssl ? { ssl } : {}),
+        });
+        await client.connect();
+        await new PostgresMigrator(client, this.logger).migrate();
+        this.bundle.postgres = client;
+        this.bundle.users = new UserRepository(client);
+        this.bundle.groups = new GroupRepository(client);
+        this.bundle.audit = new AuditRepository(client);
+        this.bundle.economy = new EconomyRepository(client);
+        this.bundle.bank = new BankRepository(client);
+        this.bundle.leveling = new LevelingRepository(client);
+        this.bundle.moderation = new ModerationRepository(client);
+        this.bundle.ai = new AiRepository(client);
+        this.bundle.maintenance = new MaintenanceRepository(client);
+        this.bundle.announcements = new AnnouncementRepository(client);
+        this.bundle.automation = new AutomationRepository(client);
+        this.bundle.scheduler = new SchedulerRepository(client);
+      };
+
+      const aivenSsl =
+        this.secrets.postgresAivenUrl && this.secrets.postgresAivenCaCert
+          ? {
+              ca: this.secrets.postgresAivenCaCert,
+              rejectUnauthorized: this.secrets.postgresAivenRejectUnauthorized,
+            }
+          : undefined;
+
+      if (this.secrets.postgresUrl) {
+        try {
+          await this.stage("PostgreSQL", async () => {
+            await initializePostgres("PostgreSQL", this.secrets.postgresUrl!);
+          });
+          this.logger.info("PostgreSQL connected and migrations verified");
+        } catch (error) {
+          if (this.secrets.postgresFailoverToAiven && this.secrets.postgresAivenUrl) {
+            this.logger.warn(
+              { error: sanitizeErrorDetail(error) },
+              "Primary PostgreSQL initialization failed; attempting Aiven PostgreSQL failover",
+            );
+            await this.stage("PostgreSQL (Aiven failover)", async () => {
+              await initializePostgres("PostgreSQL (Aiven)", this.secrets.postgresAivenUrl!, aivenSsl);
+            });
+            this.logger.warn("Aiven PostgreSQL connected and migrations verified after primary failure");
+          } else {
+            throw error;
+          }
+        }
+      } else if (this.secrets.postgresAivenUrl) {
+        await this.stage("PostgreSQL (Aiven)", async () => {
+          await initializePostgres("PostgreSQL (Aiven)", this.secrets.postgresAivenUrl!, aivenSsl);
+        });
+        this.logger.info("Aiven PostgreSQL connected and migrations verified");
+      } else {
+        throw new Error("PostgreSQL is enabled but no connection string is configured.");
+      }
     }
 
     if (databases.turso.enabled) {

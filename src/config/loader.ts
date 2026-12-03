@@ -16,6 +16,10 @@ export class ConfigurationError extends Error {
 export interface ResolvedSecrets {
   readonly appState: string;
   readonly postgresUrl?: string;
+  readonly postgresAivenUrl?: string;
+  readonly postgresAivenCaCert?: string;
+  readonly postgresAivenRejectUnauthorized: boolean;
+  readonly postgresFailoverToAiven: boolean;
   readonly tursoUrl?: string;
   readonly tursoToken?: string;
   readonly mongodbUrl?: string;
@@ -92,6 +96,44 @@ export function loadConfiguration(
   const postgresUrl = config.databases.postgresql.enabled
     ? requireEnvironment(config.databases.postgresql.connectionStringEnv)
     : undefined;
+  const postgresAivenConfig = config.databases.postgresql.aiven;
+  const postgresAivenEnabled = config.databases.postgresql.enabled && (postgresAivenConfig?.enabled ?? false);
+  const postgresFailoverToAiven =
+    config.databases.postgresql.enabled && config.databases.postgresql.failoverToAiven;
+  if (postgresFailoverToAiven && !postgresAivenEnabled) {
+    throw new ConfigurationError(
+      "databases.postgresql.failoverToAiven requires databases.postgresql.aiven.enabled to be true.",
+    );
+  }
+  const postgresAivenUrl = postgresAivenEnabled
+    ? requireEnvironment(postgresAivenConfig!.connectionStringEnv)
+    : undefined;
+  let postgresAivenCaCert: string | undefined;
+  if (postgresAivenEnabled) {
+    const caPathFromEnv = postgresAivenConfig!.tls.caCertPathEnv
+      ? readEnvironment(postgresAivenConfig!.tls.caCertPathEnv)
+      : undefined;
+    const caCertPath = caPathFromEnv ?? postgresAivenConfig!.tls.caCertPath;
+    if (!caCertPath) {
+      throw new ConfigurationError(
+        "Aiven PostgreSQL is enabled but no CA certificate path is configured. Set databases.postgresql.aiven.tls.caCertPath or provide the env named by databases.postgresql.aiven.tls.caCertPathEnv.",
+      );
+    }
+    try {
+      postgresAivenCaCert = readFileSync(path.resolve(caCertPath), "utf8");
+    } catch (error) {
+      throw new ConfigurationError(
+        `Cannot read Aiven PostgreSQL CA certificate at ${caCertPath}.`,
+        [error instanceof Error ? error.message : "Unknown file read error."],
+      );
+    }
+    if (!postgresAivenCaCert.includes("BEGIN CERTIFICATE")) {
+      throw new ConfigurationError(
+        `Aiven PostgreSQL CA certificate at ${caCertPath} does not look like a PEM certificate.`,
+      );
+    }
+  }
+  const postgresAivenRejectUnauthorized = postgresAivenConfig?.tls.rejectUnauthorized ?? true;
   const tursoUrl = config.databases.turso.enabled
     ? requireEnvironment(config.databases.turso.databaseUrlEnv)
     : undefined;
@@ -171,6 +213,10 @@ export function loadConfiguration(
   const secrets: ResolvedSecrets = {
     appState,
     postgresUrl,
+    postgresAivenUrl,
+    postgresAivenCaCert,
+    postgresAivenRejectUnauthorized,
+    postgresFailoverToAiven,
     tursoUrl,
     tursoToken,
     mongodbUrl,

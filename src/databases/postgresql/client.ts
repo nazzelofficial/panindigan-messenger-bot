@@ -1,14 +1,21 @@
-import pg, { type Pool, type PoolClient, type QueryResult, type QueryResultRow } from "pg";
+import pg, { type Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from "pg";
 import type { AppConfig } from "../../config/index.js";
 import { DatabaseUnavailableError, type DatabaseHealth } from "../types.js";
 
 const { Pool: PgPool } = pg;
 
+export interface PostgresClientOptions {
+  readonly ssl?: PoolConfig["ssl"];
+  readonly profileName?: string;
+}
+
 export class PostgresClient {
   private readonly pool: Pool;
+  private readonly profileName: string;
 
-  public constructor(connectionString: string, config: AppConfig) {
+  public constructor(connectionString: string, config: AppConfig, options: PostgresClientOptions = {}) {
     const { pool } = config.databases.postgresql;
+    this.profileName = options.profileName ?? "PostgreSQL";
     this.pool = new PgPool({
       connectionString,
       min: pool.minimumConnections,
@@ -16,6 +23,7 @@ export class PostgresClient {
       idleTimeoutMillis: pool.idleTimeoutMs,
       connectionTimeoutMillis: pool.connectionTimeoutMs,
       allowExitOnIdle: false,
+      ...(options.ssl !== undefined ? { ssl: options.ssl } : {}),
     });
     this.pool.on("error", () => {
       // Health checks and request paths surface the real cause; we never log
@@ -39,7 +47,7 @@ export class PostgresClient {
     try {
       return await this.pool.query<T>(sql, values as unknown[]);
     } catch (error) {
-      throw new DatabaseUnavailableError("PostgreSQL", "query", error);
+      throw new DatabaseUnavailableError(this.profileName, "query", error);
     }
   }
 
@@ -54,7 +62,7 @@ export class PostgresClient {
       await client.query("ROLLBACK").catch(() => undefined);
       throw error instanceof DatabaseUnavailableError
         ? error
-        : new DatabaseUnavailableError("PostgreSQL", "transaction", error);
+        : new DatabaseUnavailableError(this.profileName, "transaction", error);
     } finally {
       client.release();
     }
@@ -65,14 +73,14 @@ export class PostgresClient {
       const started = Date.now();
       await this.query("SELECT 1 AS healthy");
       return {
-        name: "PostgreSQL",
+        name: this.profileName,
         state: "connected",
         detail: `round-trip ${Date.now() - started}ms`,
         checkedAt: Date.now(),
       };
     } catch (error) {
       return {
-        name: "PostgreSQL",
+        name: this.profileName,
         state: "disconnected",
         detail: error instanceof Error ? error.message.slice(0, 200) : "Health check failed",
         checkedAt: Date.now(),

@@ -88,6 +88,18 @@ const commandsSchema = strict({
   maximumInputLength: positiveInteger,
 });
 
+const postgresqlTlsSchema = strict({
+  caCertPath: z.string().min(1).optional(),
+  caCertPathEnv: environmentVariable.optional(),
+  rejectUnauthorized: z.boolean().default(true),
+});
+
+const postgresqlAivenSchema = strict({
+  enabled: z.boolean(),
+  connectionStringEnv: environmentVariable,
+  tls: postgresqlTlsSchema,
+});
+
 const postgresqlSchema = strict({
   enabled: z.boolean(),
   connectionStringEnv: environmentVariable,
@@ -97,6 +109,8 @@ const postgresqlSchema = strict({
     idleTimeoutMs: positiveInteger,
     connectionTimeoutMs: positiveInteger,
   }),
+  aiven: postgresqlAivenSchema.optional(),
+  failoverToAiven: z.boolean().default(false),
 });
 
 const tursoSchema = strict({
