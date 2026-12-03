@@ -31,6 +31,9 @@ const MAINTENANCE_SAFE_NAMES = new Set([
   "changelog",
   "language",
   "owner",
+  "enablegroupcommands",
+  "disablegroupcommands",
+  "groupcommandstatus",
 ]);
 
 export class CommandDispatcher {
@@ -159,6 +162,28 @@ export class CommandDispatcher {
           success: false,
           durationMs: Date.now() - started,
         };
+      }
+
+      // Per-group command switch. The recovery commands stay available so the
+      // owner can turn commands back on from inside the same group chat.
+      if (
+        command.name !== "enablegroupcommands" &&
+        command.name !== "disablegroupcommands" &&
+        command.name !== "groupcommandstatus"
+      ) {
+        let enabledInGroup = true;
+        try {
+          enabledInGroup = await this.services.automation.commandsEnabled(event.threadId);
+        } catch (error) {
+          this.logger.warn({ error: String(error), threadId: event.threadId }, "Group command check failed");
+        }
+        if (!enabledInGroup) {
+          await this.deny(
+            context,
+            "Commands are currently disabled in this group. An owner can turn them back on with !enablegroupcommands.",
+          );
+          return { handled: true, command: command.name, success: false, durationMs: Date.now() - started };
+        }
       }
 
       // Maintenance blocking happens here, before any ordinary execution.

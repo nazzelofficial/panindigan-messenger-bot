@@ -16,6 +16,15 @@ export class AutomationService {
     return this.assert().updateSettings(threadId, patch);
   }
 
+  /** Whether commands may run in this thread. Defaults to true. */
+  public async commandsEnabled(threadId: string): Promise<boolean> {
+    return this.assert().commandsEnabled(threadId);
+  }
+
+  public setCommandsEnabled(threadId: string, enabled: boolean): Promise<void> {
+    return this.updateSettings(threadId, { commands_enabled: enabled });
+  }
+
   public addResponse(
     threadId: string,
     trigger: string,

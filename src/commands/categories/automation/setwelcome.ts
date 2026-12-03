@@ -1,26 +1,64 @@
 import { createCommand, type CommandContext, type CommandResult } from "../../types.js";
+import { panel } from "../../../utils/response.js";
+
+/** Keeps the author's line breaks; the parser's positional tokens do not. */
+function messageFromRaw(raw: string): string {
+  const command = raw.split(/\s+/)[0] ?? "";
+  return raw.slice(command.length).trim();
+}
 
 export default createCommand(
   {
     name: "setwelcome",
-    description: "Set or replace the welcome message stored for this thread.",
+    description: "Set, replace, or clear the welcome message for this group.",
     category: "automation",
     async run(context: CommandContext): Promise<CommandResult> {
-      const message = context.args.positional.join(" ").trim();
-      if (!message) return { text: "Usage: !setwelcome <message>" };
+      const message = messageFromRaw(context.args.raw);
+      const clearing = /^(reset|default|clear)$/i.test(message);
+      if (!message) {
+        return {
+          text: panel({
+            title: "WELCOME SETUP",
+            tone: "warning",
+            lines: ["Usage: !setwelcome <message>", "Use !setwelcome reset for the default greeting."],
+          }),
+        };
+      }
+
       await context.services.automation.updateSettings(context.threadId, {
-        welcome_message: message,
+        welcome_message: clearing ? "" : message,
       });
       await context.services.automation.recordRun(context.threadId, "setwelcome", {
+        cleared: clearing,
         length: message.length,
       });
-      return { text: `Welcome message saved:\n${message}` };
+
+      if (clearing) {
+        return {
+          text: panel({
+            title: "WELCOME RESET",
+            tone: "success",
+            lines: ["New members will now get the default greeting."],
+            footer: "!welcome to preview it",
+          }),
+        };
+      }
+
+      const preview = message.replace(/\r\n/g, "\n").split("\n").slice(0, 6);
+      return {
+        text: panel({
+          title: "WELCOME SAVED",
+          tone: "success",
+          lines: preview,
+          footer: "!welcome to preview · !setwelcome reset to clear",
+        }),
+      };
     },
   },
   {
     aliases: [],
-    usage: ["!setwelcome <message>"],
-    examples: ["!setwelcome Welcome! Read the pinned rules before posting."],
+    usage: ["!setwelcome <message>", "!setwelcome reset"],
+    examples: ["!setwelcome Welcome in! Say hi and check the pinned rules.", "!setwelcome reset"],
     permission: "admin",
     cooldownMs: 2000,
   },

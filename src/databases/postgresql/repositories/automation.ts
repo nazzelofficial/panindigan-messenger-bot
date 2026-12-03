@@ -9,7 +9,7 @@ export class AutomationRepository {
       [threadId],
     );
     const result = await this.db.query<Record<string, unknown>>(
-      "SELECT welcome_message, goodbye_message, auto_react_emoji, auto_delete_seconds, announcement_enabled FROM group_settings WHERE thread_id = $1",
+      "SELECT welcome_message, goodbye_message, auto_react_emoji, auto_delete_seconds, announcement_enabled, antileft_enabled, commands_enabled, content_guard_enabled FROM group_settings WHERE thread_id = $1",
       [threadId],
     );
     return result.rows[0]!;
@@ -22,6 +22,9 @@ export class AutomationRepository {
       "auto_react_emoji",
       "auto_delete_seconds",
       "announcement_enabled",
+      "antileft_enabled",
+      "commands_enabled",
+      "content_guard_enabled",
     ]);
     const columns: string[] = [];
     const values: unknown[] = [];
@@ -40,6 +43,15 @@ export class AutomationRepository {
       `UPDATE group_settings SET ${columns.join(", ")}, updated_at = NOW() WHERE thread_id = $${values.length}`,
       values,
     );
+  }
+
+  /** Read-only check for the dispatcher: no INSERT, default is enabled. */
+  public async commandsEnabled(threadId: string): Promise<boolean> {
+    const result = await this.db.query<{ commands_enabled: boolean | null }>(
+      "SELECT commands_enabled FROM group_settings WHERE thread_id = $1",
+      [threadId],
+    );
+    return result.rows[0]?.["commands_enabled"] !== false;
   }
 
   public async addResponse(input: {

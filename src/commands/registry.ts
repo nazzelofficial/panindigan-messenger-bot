@@ -1,8 +1,8 @@
-import type { CommandCategory, CommandDefinition } from "./types.js";
+﻿import type { CommandCategory, CommandDefinition } from "./types.js";
 
 export const EXPECTED_COMMAND_COUNTS: Readonly<Record<CommandCategory, number>> = {
-  administration: 35,
-  moderation: 25,
+  administration: 38,
+  moderation: 29,
   information: 25,
   utility: 25,
   automation: 25,
@@ -10,11 +10,11 @@ export const EXPECTED_COMMAND_COUNTS: Readonly<Record<CommandCategory, number>> 
   economy: 30,
   leveling: 25,
   games: 25,
-  media: 25,
+  media: 24,
   ai: 15,
 };
 
-export const EXPECTED_TOTAL_COMMANDS = 280;
+export const EXPECTED_TOTAL_COMMANDS = 286;
 
 export class CommandRegistry {
   private readonly commands = new Map<string, CommandDefinition>();
@@ -77,3 +77,4 @@ export class CommandRegistry {
     }
   }
 }
+

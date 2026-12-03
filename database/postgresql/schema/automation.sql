@@ -13,6 +13,18 @@ CREATE TABLE IF NOT EXISTS group_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Added by 012_antileft.sql.
+ALTER TABLE group_settings
+  ADD COLUMN IF NOT EXISTS antileft_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Added by 013_group_commands.sql.
+ALTER TABLE group_settings
+  ADD COLUMN IF NOT EXISTS commands_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+-- Added by 014_content_guard.sql.
+ALTER TABLE group_settings
+  ADD COLUMN IF NOT EXISTS content_guard_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE TABLE IF NOT EXISTS auto_responses (
   id BIGSERIAL PRIMARY KEY,
   thread_id TEXT NOT NULL,

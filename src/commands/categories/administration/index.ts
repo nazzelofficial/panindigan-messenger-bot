@@ -13,6 +13,9 @@ import maintenance from "./maintenance.js";
 import modules from "./modules.js";
 import enable from "./enable.js";
 import disable from "./disable.js";
+import disablegroupcommands from "./disablegroupcommands.js";
+import enablegroupcommands from "./enablegroupcommands.js";
+import groupcommandstatus from "./groupcommandstatus.js";
 import reload from "./reload.js";
 import ping from "./ping.js";
 import latency from "./latency.js";
@@ -50,6 +53,9 @@ export const administrationCommands: CommandDefinition[] = [
   modules,
   enable,
   disable,
+  disablegroupcommands,
+  enablegroupcommands,
+  groupcommandstatus,
   reload,
   ping,
   latency,

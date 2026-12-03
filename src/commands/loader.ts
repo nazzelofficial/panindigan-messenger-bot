@@ -1,4 +1,4 @@
-import type { AppConfig } from "../config/index.js";
+﻿import type { AppConfig } from "../config/index.js";
 import type { CommandDefinition } from "./types.js";
 import { CommandRegistry } from "./registry.js";
 import { administrationCommands } from "./categories/administration/index.js";
@@ -15,7 +15,7 @@ import { aiCommands } from "./categories/ai/index.js";
 
 /**
  * Loads every command definition. Module switches are enforced at dispatch
- * time so the registry can always be validated against the exact 280-command
+ * time so the registry can always be validated against the exact 286-command
  * contract, independent of deployment configuration.
  */
 export function loadAllCommands(_config?: AppConfig): CommandDefinition[] {
@@ -40,3 +40,4 @@ export function createValidatedRegistry(config?: AppConfig): CommandRegistry {
   registry.validate();
   return registry;
 }
+

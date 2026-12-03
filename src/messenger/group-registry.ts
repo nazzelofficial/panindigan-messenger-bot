@@ -85,4 +85,26 @@ export class GroupRegistry {
   public get(threadId: string): RegisteredGroup | undefined {
     return this.groups.get(threadId);
   }
+
+  public listGroups(): RegisteredGroup[] {
+    return [...this.groups.values()].sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0));
+  }
+
+  /** Resolve a numeric thread ID or an exact/case-insensitive group name. */
+  public resolve(input: string): { group?: RegisteredGroup; matches: RegisteredGroup[] } {
+    const normalized = input.trim().toLowerCase();
+    if (!normalized) return { matches: [] };
+    if (/^\d+$/.test(normalized)) {
+      const group = this.groups.get(normalized);
+      return { group, matches: group ? [group] : [] };
+    }
+    const exact = this.eligibleGroups().filter((g) => g.name?.trim().toLowerCase() === normalized);
+    if (exact.length === 1) return { group: exact[0], matches: exact };
+    if (exact.length > 1) return { matches: exact };
+    const partial = this.eligibleGroups().filter((g) =>
+      g.name?.trim().toLowerCase().includes(normalized),
+    );
+    if (partial.length === 1) return { group: partial[0], matches: partial };
+    return { matches: partial };
+  }
 }

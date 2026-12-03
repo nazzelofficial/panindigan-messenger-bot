@@ -18,8 +18,20 @@ export type IncomingEvent =
   | { kind: "message"; event: MessageEvent }
   | { kind: "message_reply"; event: MessageReplyEvent }
   | { kind: "reaction"; event: ReactionEvent }
-  | { kind: "participant_join"; threadId: string; addedIds: readonly string[] }
-  | { kind: "participant_leave"; threadId: string; removedIds: readonly string[] }
+  | {
+      kind: "participant_join";
+      threadId: string;
+      addedIds: readonly string[];
+      timestamp: number;
+      addedBy?: string;
+    }
+  | {
+      kind: "participant_leave";
+      threadId: string;
+      removedIds: readonly string[];
+      timestamp: number;
+      removedBy?: string;
+    }
   | { kind: "thread_update"; threadId: string; actorId: string; action: string };
 
 export type IncomingHandler = (event: IncomingEvent) => Promise<void>;
@@ -222,6 +234,8 @@ export class MessengerGateway {
               kind: "participant_join",
               threadId: event.threadId,
               addedIds: event.addedIds,
+              timestamp: event.timestamp,
+              addedBy: event.addedBy,
             }),
         );
         client.on(
@@ -231,6 +245,8 @@ export class MessengerGateway {
               kind: "participant_leave",
               threadId: event.threadId,
               removedIds: event.removedIds,
+              timestamp: event.timestamp,
+              removedBy: event.removedBy,
             }),
         );
         client.on(
@@ -375,6 +391,11 @@ export class MessengerGateway {
   public async changeNickname(threadId: string, userId: string, nickname: string): Promise<void> {
     if (!this.client) return;
     await this.client.changeNickname(threadId, userId, nickname);
+  }
+
+  public async searchThreads(query: string): Promise<readonly ThreadInfo[]> {
+    if (!this.client) throw new Error("Messenger client is not connected.");
+    return this.client.searchThreads(query);
   }
 
   public async getThread(threadId: string): Promise<ThreadInfo | undefined> {

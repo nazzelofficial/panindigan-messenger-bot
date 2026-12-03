@@ -1,8 +1,8 @@
-# Panindigan Messenger Bot
+﻿# Panindigan Messenger Bot
 
 A long-running Messenger bot for group administration, moderation, economy, automation, AI assistance, maintenance windows, and developer announcements. It runs as a TypeScript 7 / Node ESM service on top of `panindigan-automate`, keeping business data in PostgreSQL, operational history in a managed Turso (libSQL) database, archives in MongoDB, and transient state in Redis.
 
-**Status:** `0.1.4`, pre-1.0. The bot drives a personal Messenger account, not a Page or a Business API app. Automating a personal account can conflict with Meta's expected use patterns and may lead to feature limits, checkpoints, or account restrictions, so use a dedicated account rather than a personal primary one. The underlying library (`panindigan-automate@0.3.6`) is also pre-1.0; pin its version and upgrade deliberately.
+**Status:** `0.1.5`, pre-1.0. The bot drives a personal Messenger account, not a Page or a Business API app. Automating a personal account can conflict with Meta's expected use patterns and may lead to feature limits, checkpoints, or account restrictions, so use a dedicated account rather than a personal primary one. The underlying library (`panindigan-automate@0.3.6`) is also pre-1.0; pin its version and upgrade deliberately.
 
 ## Requirements
 
@@ -22,7 +22,7 @@ A long-running Messenger bot for group administration, moderation, economy, auto
 pnpm --version || npm install -g pnpm@12.21.0
 pnpm install --frozen-lockfile
 cp .env.example .env
-# fill in .env — see below
+# fill in .env â€” see below
 pnpm build
 pnpm start
 ```
@@ -123,12 +123,12 @@ Do not move data between these stores to "fill gaps". PostgreSQL is the source o
 
 ## Commands
 
-There are **280 commands** across **11 categories**, invoked with the `!` prefix (`identity.commandPrefix`). Module toggles in `config.json` can disable a category at runtime.
+There are **286 commands** across **11 categories**, invoked with the `!` prefix (`identity.commandPrefix`). Module toggles in `config.json` can disable a category at runtime.
 
 | Category       | Commands |
 | -------------- | -------- |
-| administration | 35       |
-| moderation     | 25       |
+| administration | 38       |
+| moderation     | 29       |
 | information    | 25       |
 | utility        | 25       |
 | automation     | 25       |
@@ -136,12 +136,34 @@ There are **280 commands** across **11 categories**, invoked with the `!` prefix
 | economy        | 30       |
 | leveling       | 25       |
 | games          | 25       |
-| media          | 25       |
+| media          | 24       |
 | ai             | 15       |
 
-`pnpm verify:commands` imports every category index under `src/commands/categories/`, registers the commands and calls `registry.validate()`, which fails on missing categories, duplicate names/aliases or a total other than 280.
+`pnpm verify:commands` imports every category index under `src/commands/categories/`, registers the commands and calls `registry.validate()`, which fails on missing categories, duplicate names/aliases or a total other than 286.
 
 Status and safety commands that stay available during maintenance include `!help`, `!commands`, `!status`, `!health`, `!ping`, `!latency`, `!uptime`, `!botinfo`, `!changelog`, `!language`, `!owner`, `!maintenance`, `!maintenancehistory` and `!maintenanceconfig`.
+
+### Content guard
+
+`!contentguard on|off/status` (admin) turns text blocked-word checking on or off for a group. `!contentguardstatus` is the read-only status view. When on, incoming text messages are checked against the group's configured `word_filters` (`!addfilter`, `!removefilter`, `!filterlist`).
+
+**Honest limits:** this checks **text words only**. It does **not** detect images/videos/stickers, and it cannot delete or unsend another user's Messenger message before others see it. For a `delete` filter action, the bot records a warning and explains the limit.
+
+### Per-group command switch
+
+You can disable bot commands in a specific group chat by typing the group name or thread ID:
+
+- `!disablegroupcommands [group name|thread ID]` â€” turns commands off in that group.
+- `!enablegroupcommands [group name|thread ID]` â€” turns commands back on.
+- `!groupcommandstatus [group name|thread ID]` â€” shows whether commands are on or off.
+
+If you omit the group, the command uses the current chat. These are owner-only and stay available so the owner can re-enable a disabled group. This is different from `!enable`/`!disable`, which toggle global modules.
+
+### Membership notices and anti-left
+
+New members get one short welcome card and departing members get one short farewell card. Both go through the per-thread outbox and carry an invisible per-event reference, so they stay adjacent and are not dropped by the library's 24-hour exact-text idempotency. The welcome card is personalised from the member's real Messenger profile (first name, verified badge, safe profile link) and shows the join time reported by Messenger, the live group member count with the bot excluded, and the member's position in Messenger's participant list. If the profile lookup fails it falls back to the name from the thread. Messenger does not expose an account creation date or a historical join order, so those are never invented. Admins can customise or reset the copy with `!setwelcome <message>` / `!setgoodbye <message>` (use `reset` for the default) and preview with `!welcome` / `!goodbye`.
+
+Anti-left is a group-wide switch: `!antileft on`, `!antileft off` and `!antileft status` are admin-only; members can check it with `!antileftstatus`. When enabled, a detected departure is reversed with `addParticipant` and announced with a welcome-back card. Deliberate `!kick` / `!ban` removals are excluded. Messenger has no API to block a leave click itself â€” this restores membership after the fact.
 
 ## Economy and daily rewards
 
@@ -153,7 +175,7 @@ The currency label is `coins`. Rewards are configured under `economy.rewards`:
 | Weekly  | 1000   | 168-hour cooldown                      |
 | Monthly | 3000   | `calendarMonth` reset policy           |
 
-Activities: `work` pays 20–100 with a 30-minute cooldown; `beg` pays 1–50 with a 5-hour cooldown. Balances, transactions, claims, shop items and inventory live in PostgreSQL (`coin_accounts`, `coin_transactions`, `reward_claims`, `shop_items`, `inventory_items`). Claim and transaction writes carry idempotency keys and unique constraints so a retry cannot double-pay. Economy audit rows are written to `economy_audit`.
+Activities: `work` pays 20â€“100 with a 30-minute cooldown; `beg` pays 1â€“50 with a 5-hour cooldown. Balances, transactions, claims, shop items and inventory live in PostgreSQL (`coin_accounts`, `coin_transactions`, `reward_claims`, `shop_items`, `inventory_items`). Claim and transaction writes carry idempotency keys and unique constraints so a retry cannot double-pay. Economy audit rows are written to `economy_audit`.
 
 ## AI: ask1 through ask6
 
@@ -200,19 +222,19 @@ Announcements are owner-only tooling. `announcements.requireFinalConfirmation` i
 
 ## Permissions
 
-Owner and administrator IDs come from `messenger.accountAccess.ownerIds` and `administratorIds` in `config.json`, plus roles stored in `bot_users` (`is_owner`, `is_admin`) that are hydrated at startup. An owner can grant or revoke roles at runtime; those changes are written to `audit_logs` with `critical` severity. Role resolution is centralized in the dispatcher — commands do not implement their own checks. Permission levels are `public`, `admin` and `owner`; owners satisfy admin-level checks. An account cannot be both owner and administrator in config.
+Owner and administrator IDs come from `messenger.accountAccess.ownerIds` and `administratorIds` in `config.json`, plus roles stored in `bot_users` (`is_owner`, `is_admin`) that are hydrated at startup. An owner can grant or revoke roles at runtime; those changes are written to `audit_logs` with `critical` severity. Role resolution is centralized in the dispatcher â€” commands do not implement their own checks. Permission levels are `public`, `admin` and `owner`; owners satisfy admin-level checks. An account cannot be both owner and administrator in config.
 
 Access is further restricted by `permissions.userAllowlist` and `permissions.groupAllowlist`. When both are enabled, `requireBothListsWhenBothEnabled: true` means a sender must pass **both** checks. The `responseVisibility` section controls whether denial notices are sent.
 
 ## Cooldowns and anti-spam
 
-`rateLimiting.backend` is `redis`. Every command is checked against a global cooldown, a per-user cooldown, a per-group cooldown, a per-command cooldown and a per-user-per-command cooldown. With the shipped config the first three are 1000 ms; individual commands add their own `cooldownMs`. If Redis is unavailable, cooldown checks deny rather than allow — abuse prevention does not silently disappear.
+`rateLimiting.backend` is `redis`. Every command is checked against a global cooldown, a per-user cooldown, a per-group cooldown, a per-command cooldown and a per-user-per-command cooldown. With the shipped config the first three are 1000 ms; individual commands add their own `cooldownMs`. If Redis is unavailable, cooldown checks deny rather than allow â€” abuse prevention does not silently disappear.
 
 `rateLimiting.antiSpam` watches a 10-second window, allows 7 messages and then applies a progressive delay from 500 ms up to 5000 ms. Incoming events are validated and deduplicated (`security.validateIncomingEvents`, `security.deduplicateIncomingEvents`), command input is capped at 2000 characters, and concurrency is capped at 25 (`commands.maximumConcurrentExecutions`, `security.maximumConcurrentCommands`).
 
 ## Security and secret redaction
 
-Secrets live only in environment variables; `config.json` stores variable names. Pino redaction (`logging.redactSensitiveValues`) covers paths such as `appState`, `FB_APPSTATE`, `password`, `token`, `apiKey`, `authorization`, `cookie`, `connectionString`, `databaseUrl`, `authenticationToken`, `sessionSecret` and `secret`, replacing them with `[REDACTED]`. Database clients do not log connection strings, and the AppState validator checks cookie names without emitting values. Never commit `.env`, AppState exports, session data under `data/`, or backup files under `backups/` — all are ignored by Git, but the backups contain real business data and should be stored encrypted if moved off-host.
+Secrets live only in environment variables; `config.json` stores variable names. Pino redaction (`logging.redactSensitiveValues`) covers paths such as `appState`, `FB_APPSTATE`, `password`, `token`, `apiKey`, `authorization`, `cookie`, `connectionString`, `databaseUrl`, `authenticationToken`, `sessionSecret` and `secret`, replacing them with `[REDACTED]`. Database clients do not log connection strings, and the AppState validator checks cookie names without emitting values. Never commit `.env`, AppState exports, session data under `data/`, or backup files under `backups/` â€” all are ignored by Git, but the backups contain real business data and should be stored encrypted if moved off-host.
 
 ## Migrations, backup and restore
 
@@ -242,7 +264,7 @@ docker compose up -d --build
 docker compose logs -f app
 ```
 
-The Compose file runs PostgreSQL 17, MongoDB 8 and Redis 7 on a single internal bridge network. **No database ports are published to the host** and there is no local Turso/SQLite service — Turso stays remote. The `app` service waits for the database healthchecks, runs as the non-root `node` user, mounts `./data` (including the persisted Messenger session) and `./backups`, and restarts unless stopped. Use `docker compose exec` for psql, mongosh or redis-cli access.
+The Compose file runs PostgreSQL 17, MongoDB 8 and Redis 7 on a single internal bridge network. **No database ports are published to the host** and there is no local Turso/SQLite service â€” Turso stays remote. The `app` service waits for the database healthchecks, runs as the non-root `node` user, mounts `./data` (including the persisted Messenger session) and `./backups`, and restarts unless stopped. Use `docker compose exec` for psql, mongosh or redis-cli access.
 
 The image is multi-stage: dependencies are installed with `pnpm install --frozen-lockfile`, TypeScript is compiled to `dist/`, dev dependencies are pruned, and only `dist`, `config.json`, `database/`, `package.json` and production `node_modules` are copied into the runtime stage. No secrets are baked into the image. The healthcheck uses Node's built-in `fetch` against the uptime endpoint when `uptimeEndpoint.enabled` is true; with the shipped config it is enabled, so the healthcheck uses `GET /health`. To inspect databases from the host, use `docker compose exec` rather than publishing ports.
 
@@ -260,8 +282,10 @@ The image is multi-stage: dependencies are installed with `pnpm install --frozen
 | "MAINTENANCE IN PROGRESS" for every command                     | A global maintenance is `ACTIVE`.                                                      | Wait for it to finish, use `!status`/`!help`, or use the owner override.                                                                   |
 | AI commands report a missing provider                           | `defaultProvider`/`defaultModel` empty or `AI_PROVIDER_*` unset.                       | Configure the provider and model in `config.json` and set the API key and base URL.                                                        |
 | Commands are denied with a cooldown message and Redis is down   | Fail-closed cooldown policy.                                                           | Restore Redis health (`docker compose ps redis`, `docker compose logs redis`) before expecting commands to run.                            |
-| `pnpm verify:commands` reports a missing category               | A category index file has not been created yet.                                        | Add `src/commands/categories/<category>/index.ts` exporting its command definitions; expected total is 280.                                |
+| `pnpm verify:commands` reports a missing category               | A category index file has not been created yet.                                        | Add `src/commands/categories/<category>/index.ts` exporting its command definitions; expected total is 282.                                |
 | `MongoDB initialization failed: ... SSL alert number 80`        | TLS handshake rejected by the MongoDB host, or a missing CA bundle/IP allowlist issue. | Check that `MONGODB_URI` is correct, that the deployment IP is allowed by the provider, and that the image includes `ca-certificates`.     |
 | `Redis initialization failed: ... TLS/connect error`            | `REDIS_URL` uses TLS and the host or certificate is rejected.                          | Verify `REDIS_URL`, the provider's TLS requirements and network access from the deployment.                                                |
 | `pg-connection-string` SSL mode warning                         | Connection string omits an explicit `sslmode`.                                         | Informational. Add `sslmode=verify-full` to `POSTGRES_DATABASE_URL` to silence it and keep strict verification.                            |
 | Container marked unhealthy                                      | `GET /health` did not respond in time, or the process exited.                          | Check that the uptime endpoint is reachable on the configured port and inspect `docker compose logs app` for the real failure.              |
+
+

@@ -481,3 +481,21 @@ CREATE TABLE IF NOT EXISTS bank_transactions (
 
 CREATE INDEX IF NOT EXISTS idx_bank_transactions_user ON bank_transactions (user_id, created_at DESC);
 
+
+-- ===== 012_antileft.sql =====
+-- Anti-left: per-group switch that automatically re-adds members who leave.
+ALTER TABLE group_settings
+  ADD COLUMN IF NOT EXISTS antileft_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+
+-- ===== 013_group_commands.sql =====
+-- Per-group command switch, TRUE by default.
+ALTER TABLE group_settings
+  ADD COLUMN IF NOT EXISTS commands_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+
+-- ===== 014_content_guard.sql =====
+-- Content guard: blocked-word enforcement on text messages.
+ALTER TABLE group_settings
+  ADD COLUMN IF NOT EXISTS content_guard_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+

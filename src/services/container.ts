@@ -60,6 +60,6 @@ export class Services {
     this.maintenance = new MaintenanceService(config, databases, messenger, logger);
     this.announcements = new AnnouncementService(config, databases, messenger, logger);
     this.scheduler = new SchedulerService(config, databases, logger);
-    this.events = new EventProcessingService(config, databases, this.automation, messenger, logger);
+    this.events = new EventProcessingService(config, databases, this.automation, messenger, this.outbox, this.moderation, logger);
   }
 }

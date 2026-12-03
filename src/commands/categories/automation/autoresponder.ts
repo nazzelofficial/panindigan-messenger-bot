@@ -1,4 +1,6 @@
 import { createCommand, type CommandContext, type CommandResult } from "../../types.js";
+import { panel } from "../../../utils/response.js";
+import { antiLeftEnabled } from "../../../utils/antileft.js";
 
 function field(row: unknown, key: string): unknown {
   if (typeof row !== "object" || row === null) return undefined;
@@ -6,17 +8,21 @@ function field(row: unknown, key: string): unknown {
 }
 
 function show(value: unknown, fallback = "—"): string {
-  if (value === null || value === undefined) return fallback;
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint")
+  if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
     return String(value);
-  return JSON.stringify(value) ?? fallback;
+  return fallback;
+}
+
+function shortText(value: unknown, fallback: string): string {
+  const text = show(value, fallback);
+  return text.length > 32 ? `${text.slice(0, 31)}…` : text;
 }
 
 export default createCommand(
   {
     name: "autoresponder",
-    description: "Show the auto-responder overview and stored automation settings for this thread.",
+    description: "Show the auto-responder settings and stored rules for this group.",
     category: "automation",
     async run(context: CommandContext): Promise<CommandResult> {
       const [settings, responses, triggers] = await Promise.all([
@@ -24,21 +30,23 @@ export default createCommand(
         context.services.automation.responses(context.threadId),
         context.services.automation.triggers(context.threadId),
       ]);
-      const welcome = field(settings, "welcome_message");
-      const goodbye = field(settings, "goodbye_message");
-      const emoji = field(settings, "auto_react_emoji");
-      const autoDelete = field(settings, "auto_delete_seconds");
       return {
-        text: [
-          `Auto-responder overview for ${context.threadName ?? context.threadId}`,
-          `Auto responses: ${responses.length}`,
-          `Keyword triggers: ${triggers.length}`,
-          `Welcome message: ${show(welcome, "not set")}`,
-          `Goodbye message: ${show(goodbye, "not set")}`,
-          `Auto-react emoji: ${show(emoji, "not set")}`,
-          `Auto-delete: ${show(autoDelete, "off")}`,
-          `Announcements: ${show(field(settings, "announcement_enabled"), "off")}`,
-        ].join("\n"),
+        text: panel({
+          title: "AUTO-RESPONDER",
+          tone: "info",
+          subtitle: context.threadName ?? `Thread ${context.threadId}`,
+          rows: [
+            ["Auto responses", responses.length],
+            ["Keyword triggers", triggers.length],
+            ["Welcome", shortText(field(settings, "welcome_message"), "default")],
+            ["Goodbye", shortText(field(settings, "goodbye_message"), "default")],
+            ["Anti-left", antiLeftEnabled(settings) ? "ON" : "OFF"],
+            ["Auto-react", show(field(settings, "auto_react_emoji"), "off")],
+            ["Auto-delete", `${show(field(settings, "auto_delete_seconds"), "0")}s`],
+            ["Announcements", show(field(settings, "announcement_enabled"), "off")],
+          ],
+          footer: "!responses · !triggers · !automation",
+        }),
       };
     },
   },

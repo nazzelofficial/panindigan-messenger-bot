@@ -1,8 +1,33 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.5] - 2026-12-03
+
+### Added
+
+- Per-group command switch: `!disablegroupcommands [group name|thread ID]`, `!enablegroupcommands [group name|thread ID]`, and `!groupcommandstatus [group name|thread ID]`. You can type the Messenger group name or the thread ID; the status view shows the exact group and thread ID. The switch is stored in `group_settings.commands_enabled` (migration `013_group_commands.sql`) and enforced in the dispatcher before normal command execution.
+- `!contentguard <on|off|status>` (admin, alias `antibastos`) and `!contentguardstatus` (public). When enabled, incoming text messages are checked against this group's configured `word_filters`. Matched messages get a warning recorded and a visible notice. `delete` action is reported honestly: Messenger bots cannot unsend other people's messages, so the bot records a warning instead. Migration `014_content_guard.sql`.
+- Automatic welcome notices for new members and farewell notices for departures. Previously the welcome/goodbye text was only stored and previewed; nothing was sent when a member joined or left.
+- Welcome cards are personalised from the member's real Messenger profile (`/chat/user_info/`): first name in the greeting, a verified badge when reported, and a safe profile link. If the lookup fails, the card falls back to the name from the thread participant list.
+- Welcome cards now show the join time from the Messenger `participant_join` event, the live group member count with the bot excluded, and the new member's position in Messenger's participant list. Values are only shown when Messenger actually supplies them.
+- `!antileft <on|off|status>` (admin) keeps members in the group: when enabled, a detected departure is reversed with `addParticipant` and announced with a short welcome-back card. `!antileftstatus` gives members a read-only status view.
+- Deliberate `!kick` / `!ban` removals are marked so anti-left cannot undo them, and a per-member cooldown plus event deduplication prevents re-add loops.
+- New `antileft_enabled` column via migration `012_antileft.sql`, exposed through the automation repository and dashboards.
+
+### Fixed
+
+- Welcome/goodbye cards are one short Messenger-safe message per event, queued on the per-thread outbox so they stay adjacent instead of being buried. An invisible per-event reference prevents the library's 24-hour exact-text idempotency from dropping repeated notices.
+- `!setwelcome` / `!setgoodbye` preserve line breaks and accept `reset` to restore the default; previews and dashboards now use clean cards instead of flat text.
+- Grammatical copy pass across all membership and automation replies. Command total is now 282 (moderation 27).
+
+### Honesty note
+
+- Messenger does not expose a "block leaving" API. Anti-left works by detecting a leave and adding the member back; it cannot prevent the click itself.
+- Messenger exposes no account creation date, and no historical join order. The bot does not invent one: `bot_users.created_at` is when the bot first saw the account, not when Facebook created it. "List position" is the member's position in Messenger's current participant list, not the order in which people joined.
+- Content guard is **text-only word filtering**. It does **not** detect images/videos/stickers, and it cannot "pre-delete before anyone sees it" or unsend another user's Messenger message. It warns/logs when blocked words appear in text.
 
 ## [0.1.4] - 2026-11-24
 
@@ -12,7 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- Replaced double-line box-drawing characters (╔ ═ ║ ╠ ╚) that Messenger's font rendered as broken, scattered fragments. Cards now use only Messenger-safe characters (emoji, `─` rule, `▸` bullets) and no space-padded columns, so the layout is stable on any device. The 0.1.4 boxed-panel design is superseded by this safer layout.
+- Replaced double-line box-drawing characters (â•” â• â•‘ â•  â•š) that Messenger's font rendered as broken, scattered fragments. Cards now use only Messenger-safe characters (emoji, `â”€` rule, `â–¸` bullets) and no space-padded columns, so the layout is stable on any device. The 0.1.4 boxed-panel design is superseded by this safer layout.
 
 ## [0.1.3] - 2026-11-24
 
@@ -20,7 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Cooldown, slow-down, and other short notices now actually appear. The library's send idempotency hashes on thread + exact text with a 24-hour TTL, so identical denial text was deduped and silently dropped after the first send. Each notice now carries a zero-width reference tied to the incoming message, so the hash is unique and the reply reaches Messenger while remaining invisible to the user.
 - Outbound replies are serialized per thread (FIFO), so multi-part responses stay adjacent and in order instead of being buried by other sends. Split replies now carry `(1/3)`-style part markers, and a failed send no longer silently drops the remaining parts.
-- Console logs are now colorized and human-readable instead of raw JSON, with the bot's own visual identity — bracketed 24-hour timestamps with milliseconds, solid background level badges, a diamond brand mark, and corner-bracketed module names — deliberately distinct from the library's logger.
+- Console logs are now colorized and human-readable instead of raw JSON, with the bot's own visual identity â€” bracketed 24-hour timestamps with milliseconds, solid background level badges, a diamond brand mark, and corner-bracketed module names â€” deliberately distinct from the library's logger.
 
 ## [0.1.2] - 2026-11-23
 
@@ -41,7 +66,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- Cooldown and anti-spam now produce a visible reply. Anti-spam previously slept and then returned `allowed: true`, making the dispatcher's denial branch unreachable; rapid messages were throttled silently. It now returns a denial with the delay, and the dispatcher replies "Please slow down …".
+- Cooldown and anti-spam now produce a visible reply. Anti-spam previously slept and then returned `allowed: true`, making the dispatcher's denial branch unreachable; rapid messages were throttled silently. It now returns a denial with the delay, and the dispatcher replies "Please slow down â€¦".
 - Command cooldown acquisition is now atomic (`SET NX` per key with rollback), so concurrent rapid commands can no longer all pass the check before a lock exists.
 
 ## [0.1.0] - 2026-11-23
@@ -52,7 +77,7 @@ Initial production implementation.
 
 - Messenger bot service written in TypeScript 7 for Node 22+ (Node 26 recommended), built as ESM and running on `panindigan-automate@0.3.5`.
 - AppState-only authentication: `FB_APPSTATE` is parsed and checked for the `c_user`, `xs` and `datr` cookies, and the library session is persisted under `data/session`. There is no email/password login.
-- 280 commands across 11 categories — administration, moderation, information, utility, automation, entertainment, economy, leveling, games, media and AI — invoked with the `!` prefix and checked by a startup registry validator.
+- 280 commands across 11 categories â€” administration, moderation, information, utility, automation, entertainment, economy, leveling, games, media and AI â€” invoked with the `!` prefix and checked by a startup registry validator.
 - Four stores with distinct ownership boundaries: PostgreSQL for authoritative business data, managed Turso (remote libSQL only) for operational history and scheduler checkpoints, MongoDB for document archives, and Redis for cooldowns, locks, deduplication, caching and rate limits.
 - Economy with daily, weekly and monthly rewards, work and beg activities, daily streaks, a coin ledger and shop inventory.
 - AI commands `ask1` through `ask6` with graduated coin prices, message length limits and per-level quotas; `ask6` is free and carries no application-level request-count limit.
@@ -71,7 +96,7 @@ Initial production implementation.
 ### Fixed
 
 - Duplicate reward claims and duplicate AI charges are prevented with idempotency keys and unique constraints in PostgreSQL.
-- Startup rejects overlapping owner/administrator IDs and AI price or quota combinations that would break the `ask1`–`ask6` ordering.
+- Startup rejects overlapping owner/administrator IDs and AI price or quota combinations that would break the `ask1`â€“`ask6` ordering.
 - A missing or inaccessible Turso database no longer falls back to an empty local SQLite file; startup fails instead of losing operational history.
 
 ### Security
@@ -79,3 +104,5 @@ Initial production implementation.
 - Secrets are never written to configuration files or logs; sensitive fields are redacted and database connection strings, AppState values and tokens are omitted from error output.
 - Owner and administrator role changes are recorded in the audit log with critical severity.
 - The Docker application image runs as the non-root `node` user, and Compose keeps all database services on an internal network with no ports published to the host.
+
+

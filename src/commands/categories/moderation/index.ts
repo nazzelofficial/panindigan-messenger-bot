@@ -1,7 +1,11 @@
 import type { CommandDefinition } from "../../types.js";
 
 import addfilter from "./addfilter.js";
+import antileft from "./antileft.js";
+import antileftstatus from "./antileftstatus.js";
 import antispam from "./antispam.js";
+import contentguard from "./contentguard.js";
+import contentguardstatus from "./contentguardstatus.js";
 import antispamconfig from "./antispamconfig.js";
 import ban from "./ban.js";
 import blacklist from "./blacklist.js";
@@ -40,8 +44,12 @@ export const moderationCommands: CommandDefinition[] = [
   report,
   reports,
   clearreports,
+  antileft,
+  antileftstatus,
   antispam,
   antispamconfig,
+  contentguard,
+  contentguardstatus,
   blacklist,
   unblacklist,
   blacklistlist,

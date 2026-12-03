@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { loadAllCommands } from "../../src/commands/loader.js";
 import {
   CommandRegistry,
@@ -9,8 +9,8 @@ import { parseCommandBody } from "../../src/commands/parser.js";
 
 describe("command registry", () => {
   const commands = loadAllCommands();
-  it("registers exactly 280 commands", () => {
-    expect(commands.length).toBe(280);
+  it("registers exactly 286 commands", () => {
+    expect(commands.length).toBe(286);
     const registry = new CommandRegistry();
     for (const command of commands) registry.register(command);
     expect(registry.size).toBe(EXPECTED_TOTAL_COMMANDS);
@@ -65,3 +65,4 @@ describe("command parser", () => {
     expect(parseCommandBody("hello", "!", true)).toBeUndefined();
   });
 });
+

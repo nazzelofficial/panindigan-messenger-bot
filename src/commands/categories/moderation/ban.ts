@@ -23,9 +23,12 @@ export default createCommand(
       const reason = context.args.positional.slice(1).join(" ").trim() || "No reason given";
       const client = context.messenger.raw();
       if (!client) return { text: "Messenger is not connected; the member was not removed." };
+      // Anti-left must not undo a deliberate admin removal.
+      context.services.events.suppressReadd(context.threadId, target);
       try {
         await client.removeParticipant(context.threadId, target);
       } catch (error) {
+        context.services.events.allowReadd(context.threadId, target);
         return {
           text: `Messenger could not remove ${target}: ${describe(error)}. No ban was recorded.`,
         };

@@ -1,5 +1,4 @@
-import type { CommandDefinition } from "../../types.js";
-import play from "./play.js";
+﻿import type { CommandDefinition } from "../../types.js";
 import lyrics from "./lyrics.js";
 import lyricssearch from "./lyricssearch.js";
 import musicinfo from "./musicinfo.js";
@@ -26,7 +25,6 @@ import compress from "./compress.js";
 import media from "./media.js";
 
 export const mediaCommands: CommandDefinition[] = [
-  play,
   lyrics,
   lyricssearch,
   musicinfo,
@@ -52,3 +50,4 @@ export const mediaCommands: CommandDefinition[] = [
   compress,
   media,
 ];
+

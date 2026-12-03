@@ -1,6 +1,6 @@
 {
   "name": "panindigan-messenger-bot",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "Panindigan Messenger Bot — modular Messenger automation service.",
