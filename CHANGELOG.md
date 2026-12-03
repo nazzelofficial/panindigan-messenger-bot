@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Messenger `userAgent` is set to a modern Android Chrome Mobile UA to better match mobile-exported cookies and reduce session mismatch.
 - Durable Messenger session/appstate persistence: login now prefers the refreshed durable session when `FB_APPSTATE` env is unchanged, preventing stale env cookies from overriding the saved session. If `FB_APPSTATE` changes, the new appstate is used intentionally.
 - Hosting platform uptime server compatibility: the uptime HTTP server now uses `process.env.SERVER_PORT` as the primary port (fallback to `process.env.PORT`, then config), binds to `0.0.0.0`, keeps `GET /health` available, adds startup/error logging, and guards port conflicts/listen failures so the bot process can continue without a startup crash.
 
