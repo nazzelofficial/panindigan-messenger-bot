@@ -13,14 +13,19 @@ export interface OptionalServers {
   stop(): Promise<void>;
 }
 
-/** Platform-hosted services (Render, Fly, Railway) inject the bind port via PORT. */
+/** Hosting platforms inject the bind port via SERVER_PORT (Bot-Hosting.net) or PORT. */
 export function resolveUptimePort(config: AppConfig): number {
-  const injected = readEnvironment("PORT");
+  const injected = readEnvironment("SERVER_PORT") ?? readEnvironment("PORT");
   if (injected === undefined) return config.uptimeEndpoint.port;
   const parsed = Number(injected);
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535
     ? parsed
     : config.uptimeEndpoint.port;
+}
+
+/** Uptime server must bind to 0.0.0.0 for container/hosting platforms. */
+export function resolveUptimeHost(_config: AppConfig): string {
+  return "0.0.0.0";
 }
 
 /**
@@ -77,78 +82,111 @@ export async function startOptionalServers(
   const sockets: WebSocketServer[] = [];
 
   if (config.webDashboard.enabled) {
-    const app = Fastify({ logger: false });
-    const secret = secrets.dashboardSessionSecret!;
-    const sign = (value: string) => hmacSha256(secret, value);
-    app.post("/api/session", async (request, reply) => {
-      const header = request.headers.authorization ?? "";
-      const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
-      if (!safeEqual(supplied, secret)) {
-        await reply.code(401).send({ error: "unauthorized" });
-        return;
+    const uptimePort = resolveUptimePort(config);
+    const dashboardHost = config.webDashboard.host === "127.0.0.1" ? "0.0.0.0" : config.webDashboard.host;
+    if (
+      config.uptimeEndpoint.enabled &&
+      dashboardHost === resolveUptimeHost(config) &&
+      config.webDashboard.port === uptimePort
+    ) {
+      logger.warn(
+        { host: dashboardHost, port: config.webDashboard.port },
+        "Web dashboard skipped because it conflicts with the uptime endpoint port",
+      );
+    } else {
+      const app = Fastify({ logger: false });
+      const secret = secrets.dashboardSessionSecret!;
+      const sign = (value: string) => hmacSha256(secret, value);
+      app.post("/api/session", async (request, reply) => {
+        const header = request.headers.authorization ?? "";
+        const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
+        if (!safeEqual(supplied, secret)) {
+          await reply.code(401).send({ error: "unauthorized" });
+          return;
+        }
+        const issued = Date.now().toString();
+        const token = `${issued}.${sign(issued)}`;
+        await reply.send({ token, expiresAt: Date.now() + config.webDashboard.sessionLifetimeMs });
+      });
+      app.addHook("onRequest", async (request, reply) => {
+        if (request.url === "/api/session") return;
+        const header = request.headers.authorization ?? "";
+        const raw = header.startsWith("Bearer ") ? header.slice(7) : "";
+        const dot = raw.lastIndexOf(".");
+        const issuedAt = Number(raw.slice(0, dot));
+        const expired = Date.now() - issuedAt > config.webDashboard.sessionLifetimeMs;
+        if (
+          dot < 1 ||
+          !Number.isFinite(issuedAt) ||
+          expired ||
+          !safeEqual(raw.slice(dot + 1), sign(raw.slice(0, dot)))
+        ) {
+          await reply.code(401).send({ error: "unauthorized" });
+        }
+      });
+      app.get("/api/status", async () => ({
+        maintenance: await services.maintenance.currentStatus(),
+        databases: await databases.health(),
+        messenger: messenger.health(),
+      }));
+      app.get("/api/commands", async () => ({
+        categories: Object.keys(config.modules),
+        registry: "validated at startup",
+      }));
+      try {
+        await app.listen({ host: dashboardHost, port: config.webDashboard.port });
+        instances.push(app);
+        logger.info({ host: dashboardHost, port: config.webDashboard.port }, "Local web dashboard started");
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        logger.error(
+          { host: dashboardHost, port: config.webDashboard.port, error: detail },
+          "Web dashboard failed to start; bot process will continue",
+        );
+        try {
+          await app.close();
+        } catch {
+          // ignore close-after-failed-listen
+        }
       }
-      const issued = Date.now().toString();
-      const token = `${issued}.${sign(issued)}`;
-      await reply.send({ token, expiresAt: Date.now() + config.webDashboard.sessionLifetimeMs });
-    });
-    app.addHook("onRequest", async (request, reply) => {
-      if (request.url === "/api/session") return;
-      const header = request.headers.authorization ?? "";
-      const raw = header.startsWith("Bearer ") ? header.slice(7) : "";
-      const dot = raw.lastIndexOf(".");
-      const issuedAt = Number(raw.slice(0, dot));
-      const expired = Date.now() - issuedAt > config.webDashboard.sessionLifetimeMs;
-      if (
-        dot < 1 ||
-        !Number.isFinite(issuedAt) ||
-        expired ||
-        !safeEqual(raw.slice(dot + 1), sign(raw.slice(0, dot)))
-      ) {
-        await reply.code(401).send({ error: "unauthorized" });
-      }
-    });
-    app.get("/api/status", async () => ({
-      maintenance: await services.maintenance.currentStatus(),
-      databases: await databases.health(),
-      messenger: messenger.health(),
-    }));
-    app.get("/api/commands", async () => ({
-      categories: Object.keys(config.modules),
-      registry: "validated at startup",
-    }));
-    await app.listen({ host: config.webDashboard.host, port: config.webDashboard.port });
-    instances.push(app);
-    logger.info({ port: config.webDashboard.port }, "Local web dashboard started");
+    }
   }
 
   if (config.uptimeEndpoint.enabled) {
+    const uptimePort = resolveUptimePort(config);
+    const uptimeHost = resolveUptimeHost(config);
     const app = Fastify({ logger: false });
     registerUptimeRoutes(app, { messenger, databases });
-    const uptimePort = resolveUptimePort(config);
-    await app.listen({ host: config.uptimeEndpoint.host, port: uptimePort });
-    instances.push(app);
-    if (config.uptimeEndpoint.websocket.enabled) {
-      const server = WebSocketServer as unknown as new (options: {
-        noServer: boolean;
-      }) => WebSocketServer;
-      const wss = new server({ noServer: true });
-      const httpServer = app.server as Server;
-      httpServer.on("upgrade", (request, socket, head) => {
-        const url = new URL(request.url ?? "/", "http://localhost");
-        if (url.pathname !== config.uptimeEndpoint.websocket.path) {
-          socket.destroy();
-          return;
-        }
-        const supplied = url.searchParams.get("token") ?? "";
-        if (!secrets.uptimeSocketToken || !safeEqual(supplied, secrets.uptimeSocketToken)) {
-          socket.destroy();
-          return;
-        }
-        wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
-      });
-      wss.on("connection", (socket) => {
-        const timer = setInterval(
-          () => {
+
+    try {
+      await app.listen({ host: uptimeHost, port: uptimePort });
+      instances.push(app);
+      logger.info(
+        { host: uptimeHost, port: uptimePort, endpoints: ["/", "/health", "/uptime"] },
+        "Uptime HTTP server started",
+      );
+
+      if (config.uptimeEndpoint.websocket.enabled) {
+        const server = WebSocketServer as unknown as new (options: {
+          noServer: boolean;
+        }) => WebSocketServer;
+        const wss = new server({ noServer: true });
+        const httpServer = app.server as Server;
+        httpServer.on("upgrade", (request, socket, head) => {
+          const url = new URL(request.url ?? "/", "http://localhost");
+          if (url.pathname !== config.uptimeEndpoint.websocket.path) {
+            socket.destroy();
+            return;
+          }
+          const supplied = url.searchParams.get("token") ?? "";
+          if (!secrets.uptimeSocketToken || !safeEqual(supplied, secrets.uptimeSocketToken)) {
+            socket.destroy();
+            return;
+          }
+          wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
+        });
+        wss.on("connection", (socket) => {
+          const timer = setInterval(() => {
             if (socket.readyState === socket.OPEN) {
               socket.send(
                 JSON.stringify({
@@ -157,15 +195,24 @@ export async function startOptionalServers(
                 }),
               );
             }
-          },
-          config.uptimeEndpoint.websocket.path === "/uptime" ? 5000 : 5000,
-        );
-        socket.on("close", () => clearInterval(timer));
-      });
-      sockets.push(wss);
-      logger.info({ port: uptimePort }, "Uptime websocket started");
+          }, 5000);
+          socket.on("close", () => clearInterval(timer));
+        });
+        sockets.push(wss);
+        logger.info({ host: uptimeHost, port: uptimePort, path: config.uptimeEndpoint.websocket.path }, "Uptime websocket started");
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      logger.error(
+        { host: uptimeHost, port: uptimePort, error: detail },
+        "Uptime HTTP server failed to start; bot process will continue without the uptime endpoint",
+      );
+      try {
+        await app.close();
+      } catch {
+        // ignore close-after-failed-listen
+      }
     }
-    logger.info({ host: config.uptimeEndpoint.host, port: uptimePort }, "Uptime endpoint started");
   }
 
   return {

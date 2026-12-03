@@ -4,11 +4,21 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.5] - 2026-12-03
+## [0.1.6] - 2026-12-03
 
 ### Added
 
 - Optional Aiven PostgreSQL support alongside the existing primary PostgreSQL configuration. Configure `databases.postgresql.aiven` (disabled by default), set `AIVEN_POSTGRES_DATABASE_URL`, and place the CA PEM at `ca/ca.pem` (default, gitignored) or override with `AIVEN_POSTGRES_CA_CERT_PATH` / `databases.postgresql.aiven.tls.caCertPath`. `databases.postgresql.failoverToAiven` can fall back to Aiven at startup if the primary PostgreSQL initialization fails. Existing PostgreSQL behavior remains unchanged.
+
+### Fixed
+
+- Durable Messenger session/appstate persistence: login now prefers the refreshed durable session when `FB_APPSTATE` env is unchanged, preventing stale env cookies from overriding the saved session. If `FB_APPSTATE` changes, the new appstate is used intentionally.
+- Hosting platform uptime server compatibility: the uptime HTTP server now uses `process.env.SERVER_PORT` as the primary port (fallback to `process.env.PORT`, then config), binds to `0.0.0.0`, keeps `GET /health` available, adds startup/error logging, and guards port conflicts/listen failures so the bot process can continue without a startup crash.
+
+## [0.1.5] - 2026-12-03
+
+### Added
+
 - Per-group command switch: `!disablegroupcommands [group name|thread ID]`, `!enablegroupcommands [group name|thread ID]`, and `!groupcommandstatus [group name|thread ID]`. You can type the Messenger group name or the thread ID; the status view shows the exact group and thread ID. The switch is stored in `group_settings.commands_enabled` (migration `013_group_commands.sql`) and enforced in the dispatcher before normal command execution.
 - `!contentguard <on|off|status>` (admin, alias `antibastos`) and `!contentguardstatus` (public). When enabled, incoming text messages are checked against this group's configured `word_filters`. Matched messages get a warning recorded and a visible notice. `delete` action is reported honestly: Messenger bots cannot unsend other people's messages, so the bot records a warning instead. Migration `014_content_guard.sql`.
 - Automatic welcome notices for new members and farewell notices for departures. Previously the welcome/goodbye text was only stored and previewed; nothing was sent when a member joined or left.
