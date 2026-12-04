@@ -1,4 +1,5 @@
 allowBuilds:
+  core-js: true
   esbuild: true
 
 # TypeScript 7.0.2 ships no programmatic compiler API, so typescript-eslint
@@ -7,7 +8,4 @@ allowBuilds:
 # @typescript/native alias.
 
 minimumReleaseAgeExclude:
-  - panindigan-automate@0.3.6
-
-overrides:
-  panindigan-automate: link:../panindigan-automate
+  - panindigan-automate@0.3.7
