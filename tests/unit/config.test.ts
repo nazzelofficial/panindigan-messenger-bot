@@ -42,7 +42,7 @@ describe("configuration", () => {
     const candidate = structuredClone(raw) as Record<string, unknown>;
     (candidate["webDashboard"] as Record<string, unknown>)["enabled"] = true;
     (candidate["uptimeEndpoint"] as Record<string, unknown>)["enabled"] = true;
-    (candidate["uptimeEndpoint"] as Record<string, unknown>)["port"] = 3001;
+    (candidate["uptimeEndpoint"] as Record<string, unknown>)["port"] = 3000;
     const result = configSchema.safeParse(candidate);
     expect(result.success).toBe(false);
     if (!result.success)

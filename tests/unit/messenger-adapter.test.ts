@@ -20,12 +20,12 @@ describe("messenger adapter", () => {
     expect(options).not.toHaveProperty("appState");
   });
 
-  it("passes the configured desktop user-agent through to the library", () => {
+  it("passes the configured mobile user-agent through to the library", () => {
     const options = buildClientOptions(config, secrets) as Record<string, unknown>;
     expect(options["userAgent"]).toBe(config.messenger.userAgent);
-    expect(String(options["userAgent"])).toContain("Windows NT 10.0");
-    expect(String(options["userAgent"])).toContain("Chrome/159.0.8154.13");
-    expect(String(options["userAgent"])).not.toContain("Mobile");
+    expect(String(options["userAgent"])).toContain("Chrome/158.0.0.0");
+    expect(String(options["userAgent"])).toContain("Mobile");
+    expect(String(options["userAgent"])).not.toContain("Windows NT 10.0");
   });
 
   it("accepts a valid AppState array by cookie name", () => {

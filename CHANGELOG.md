@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Optional Aiven PostgreSQL support alongside the existing primary PostgreSQL configuration. Configure `databases.postgresql.aiven` (disabled by default), set `AIVEN_POSTGRES_DATABASE_URL`, and place the CA PEM at `ca/ca.pem` (default, gitignored) or override with `AIVEN_POSTGRES_CA_CERT_PATH` / `databases.postgresql.aiven.tls.caCertPath`. `databases.postgresql.failoverToAiven` can fall back to Aiven at startup if the primary PostgreSQL initialization fails. Existing PostgreSQL behavior remains unchanged.
 
+### Changed
+
+- **Logging migrated from Pino to Winston.** `pino` and `pino-pretty` removed; `winston` added. Console output uses a clean colorized renderer with soft, readable colors (not glaring) and no raw JSON. Format: `[HH:MM:SS AM/PM]  <ICON>  <MODULE>    ·  <MESSAGE>  ·  key=value`. Severity icons: `✓` info, `▲` warn, `✖` error/fatal. Module names are uppercased and color-coded (e.g. `BOT`, `COMMAND`, `SYS`, `NOTIFY`). Sensitive values remain redacted (`cookie`, `token`, `appstate`, etc.). Bot name from `config.identity.botName` is included in default log meta.
+
 ### Fixed
 
 - Messenger `userAgent` is set to a modern Android Chrome Mobile UA to better match mobile-exported cookies and reduce session mismatch.

@@ -297,43 +297,43 @@ export class MessengerGateway {
     const logging = this.config.messenger.eventLogging;
     if (logging.enabled) {
       if (logging.logMessages) {
-        client.on("message", (event) =>
+        client.on("message", (event) => {
           this.logger.debug(
             { messageId: event.messageId, threadId: event.threadId },
             "message event",
-          ),
-        );
+          );
+        });
       }
       if (logging.logReplies) {
-        client.on("message_reply", (event) =>
+        client.on("message_reply", (event) => {
           this.logger.debug(
             { messageId: event.messageId, threadId: event.threadId },
             "message reply event",
-          ),
-        );
+          );
+        });
       }
       if (logging.logUnsentMessages) {
-        client.on("message_unsend", (event) =>
+        client.on("message_unsend", (event) => {
           this.logger.info(
             { messageId: event.messageId, threadId: event.threadId },
             "message unsent",
-          ),
-        );
+          );
+        });
       }
       if (logging.logReadReceipts) {
-        client.on("read", (event) =>
-          this.logger.debug({ threadId: event.threadId, readerId: event.readerId }, "read receipt"),
-        );
+        client.on("read", (event) => {
+          this.logger.debug({ threadId: event.threadId, readerId: event.readerId }, "read receipt");
+        });
       }
       if (logging.logTypingEvents) {
-        client.on("typing", (event) =>
-          this.logger.debug({ threadId: event.threadId, userId: event.userId }, "typing event"),
-        );
+        client.on("typing", (event) => {
+          this.logger.debug({ threadId: event.threadId, userId: event.userId }, "typing event");
+        });
       }
       if (logging.logPresenceChanges) {
-        client.on("presence", (event) =>
-          this.logger.debug({ userId: event.userId, status: event.status }, "presence event"),
-        );
+        client.on("presence", (event) => {
+          this.logger.debug({ userId: event.userId, status: event.status }, "presence event");
+        });
       }
     }
     if (behavior.updateOnlinePresence) {

@@ -1,74 +1,88 @@
-import { Writable } from "node:stream";
-
 /**
- * Panindigan Messenger Bot — dedicated colorized console renderer.
- *
- * Its own visual identity, deliberately distinct from the library's logger:
- *   - bracketed timestamp with milliseconds   [06:08:04.123]
- *   - solid background "pill" level badge      ▌ INFO ▐
- *   - diamond brand mark                       ◆
- *   - corner-bracketed module                  ⟦DISPATCHER⟧
- *   - bright message, dim structured context   · key=value
- *
- * Pino applies redaction BEFORE handing us the line, so coloring is safe.
- * Never emits raw JSON. No pino-pretty and no TTY required — identical on a
- * local shell and in a hosted log viewer.
+ * Panindigan Messenger Bot - clean colorized console renderer.
+ * Never emits raw JSON. Soft, readable colors (not glaring).
  */
 
 const C = {
   reset: "\x1b[0m",
   bold: "\x1b[1m",
   dim: "\x1b[2m",
-  italic: "\x1b[3m",
-  white: "\x1b[38;5;255m",
-  gray: "\x1b[38;5;245m",
   darkGray: "\x1b[38;5;240m",
-  green: "\x1b[38;5;42m",
-  yellow: "\x1b[38;5;214m",
-  red: "\x1b[38;5;203m",
-  cyan: "\x1b[38;5;45m",
-  purple: "\x1b[38;5;141m",
-  pink: "\x1b[38;5;213m",
-  // pill backgrounds
-  bgRed: "\x1b[48;5;196m",
-  bgYellow: "\x1b[48;5;214m",
-  bgGreen: "\x1b[48;5;35m",
-  bgBlue: "\x1b[48;5;25m",
-  bgGray: "\x1b[48;5;240m",
-  onDark: "\x1b[30m",
+  gray: "\x1b[38;5;244m",
+  // Soft vibrant palette — readable, not glaring
+  mint: "\x1b[38;5;108m",
+  mintBright: "\x1b[38;5;155m",
+  peach: "\x1b[38;5;223m",
+  lavender: "\x1b[38;5;183m",
+  lavenderBright: "\x1b[38;5;219m",
+  sky: "\x1b[38;5;110m",
+  skyBright: "\x1b[38;5;123m",
+  rose: "\x1b[38;5;168m",
+  roseBright: "\x1b[38;5;211m",
+  gold: "\x1b[38;5;222m",
+  goldBright: "\x1b[38;5;229m",
+  green: "\x1b[38;5;108m",
+  greenBright: "\x1b[38;5;155m",
+  red: "\x1b[38;5;168m",
+  redBright: "\x1b[38;5;204m",
+  white: "\x1b[38;5;252m",
 } as const;
 
-interface Style { pill: string; icon: string; }
-
-const LEVELS: Record<number, Style> = {
-  60: { pill: `${C.bgRed}${C.bold}${C.white}`, icon: "✖" },
-  50: { pill: `${C.bgRed}${C.bold}${C.white}`, icon: "✖" },
-  40: { pill: `${C.bgYellow}${C.bold}${C.onDark}`, icon: "⚠" },
-  30: { pill: `${C.bgGreen}${C.bold}${C.onDark}`, icon: "ℹ" },
-  20: { pill: `${C.bgBlue}${C.bold}${C.white}`, icon: "●" },
-  10: { pill: `${C.bgGray}${C.bold}${C.white}`, icon: "›" },
+// Severity -> { icon, color, label }
+const SEVERITY: Record<number, { icon: string; color: string }> = {
+  60: { icon: "✖", color: C.redBright },
+  50: { icon: "✖", color: C.red },
+  40: { icon: "▲", color: C.gold },
+  30: { icon: "✓", color: C.mintBright },
+  20: { icon: "●", color: C.sky },
+  10: { icon: "›", color: C.gray },
 };
 
-const LABELS: Record<number, string> = {
-  60: "FATAL", 50: "ERROR", 40: "WARN", 30: "INFO", 20: "DEBUG", 10: "TRACE",
+// Module -> color (fallback: white)
+const MODULE_COLOR: Record<string, string> = {
+  SYS: C.gray,
+  BOT: C.mintBright,
+  COMMAND: C.greenBright,
+  EVENT: C.lavenderBright,
+  CONN: C.skyBright,
+  NOTIFY: C.goldBright,
+  DATABASE: C.mint,
+  API: C.sky,
+  AUTH: C.roseBright,
+  SESSION: C.rose,
+  STEALTH: C.gray,
+  SERVER: C.sky,
+  UPDATE: C.mint,
 };
 
-/** `[06:08:04.123]` — 24-hour with milliseconds, unlike the library's 12-hour clock. */
-function clock(raw: unknown): string {
-  const d = typeof raw === "number" || typeof raw === "string" ? new Date(raw) : new Date();
-  if (Number.isNaN(d.getTime())) return "[--:--:--.---]";
-  const pad = (n: number, len = 2): string => String(n).padStart(len, "0");
-  return `[${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}]`;
+// Visible length of a string with ANSI codes stripped.
+function visibleLen(text: string): number {
+  return text.replace(/\x1b\[[0-9;]*m/g, "").length;
 }
 
-function colorValue(value: unknown): string {
-  if (typeof value === "boolean") return value ? C.green : C.red;
-  if (typeof value === "number") return C.yellow;
+// Pad visible text to `width` cells without breaking ANSI sequences.
+function padVisible(text: string, width: number, padChar = " "): string {
+  const v = visibleLen(text);
+  if (v >= width) return text;
+  return text + padChar.repeat(width - v);
+}
+
+function clock12(raw: unknown): string {
+  const d = typeof raw === "number" || typeof raw === "string" ? new Date(raw) : new Date();
+  if (Number.isNaN(d.getTime())) return "[--:--:-- --]";
+  const h = d.getHours();
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `[${pad(h12)}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${ampm}]`;
+}
+
+function statusColor(value: unknown): string {
   const text = String(value ?? "");
-  if (/^(connected|ready|enabled|active|ok|true|online|success)$/i.test(text)) return C.green;
-  if (/^(disconnected|halted|down|false|offline|error|failed)$/i.test(text)) return C.red;
-  if (/^https?:\/\//i.test(text)) return C.cyan;
-  return C.pink;
+  if (/^(connected|ready|enabled|active|ok|true|online|success|loaded|passed)$/i.test(text)) return C.mintBright;
+  if (/^(disconnected|halted|down|false|offline|error|failed|fail|rejected)$/i.test(text)) return C.redBright;
+  if (/^https?:\/\//i.test(text)) return C.skyBright;
+  return C.white;
 }
 
 function safeStringify(value: unknown): string {
@@ -86,66 +100,67 @@ function safeStringify(value: unknown): string {
   }
 }
 
-/** Renders one pino JSON line into the bot's own colored console format. */
+/** Renders one structured JSON log record into the clean console format. */
 export function renderLogLine(line: string): string {
   const trimmed = line.trim();
   if (trimmed === "") return "";
+
   let record: Record<string, unknown>;
   try {
     record = JSON.parse(trimmed) as Record<string, unknown>;
   } catch {
-    return line;
+    // Not JSON — print as a plain message with timestamp.
+    return `${C.darkGray}${clock12(Date.now())}${C.reset}  ${C.white}${line}${C.reset}\n`;
   }
 
-  const level = typeof record["level"] === "number" ? record["level"] : 30;
-  const style = LEVELS[level] ?? { pill: `${C.bgGray}${C.bold}${C.white}`, icon: "•" };
-  const label = LABELS[level] ?? "LOG";
+  const level = typeof record["level"] === "number" ? (record["level"] as number) : 30;
+  const sev = (SEVERITY[level] ?? SEVERITY[30])!;
+  const icon = typeof record["icon"] === "string" ? (record["icon"] as string) : sev.icon;
+  const iconColor = typeof record["iconColor"] === "string" ? (record["iconColor"] as string) : sev.color;
 
-  const module = typeof record["module"] === "string" ? record["module"].toUpperCase()
-    : typeof record["component"] === "string" ? record["component"].toUpperCase() : undefined;
+  const rawModule = typeof record["module"] === "string" ? record["module"] : typeof record["component"] === "string" ? record["component"] : "";
+  const module = rawModule.toUpperCase();
+  const moduleColor = MODULE_COLOR[module] ?? C.white;
+
   const msg = typeof record["msg"] === "string" ? record["msg"] : "";
+  const msgColor = typeof record["msgColor"] === "string" ? (record["msgColor"] as string) : C.white;
+  const time = clock12(record["time"]);
 
-  const parts = [
-    `${C.darkGray}${clock(record["time"])}${C.reset}`,
-    `${style.pill} ${style.icon} ${label.padEnd(5)} ${C.reset}`,
-    `${C.purple}◆${C.reset}`,
-    module ? `${C.cyan}⟦${module}⟧${C.reset}` : "",
-    msg ? `${C.white}${msg}${C.reset}` : "",
-  ].filter((p) => p !== "");
-  let out = parts.join(" ");
+  // Fixed-width module column (10 visible cells)
+  const badgeCol = padVisible(`${moduleColor}${module}${C.reset}`, 10);
 
+  let out = `${C.darkGray}${time}${C.reset}  ${iconColor}${icon}${C.reset}  ${badgeCol}`;
+
+  if (msg) {
+    out += `  ${msgColor}${msg}${C.reset}`;
+  }
+
+  // Context key=value pairs (softly colored)
   const reserved = new Set([
-    "level", "time", "msg", "name", "library", "pid", "hostname", "module", "component", "err", "service", "environment",
+    "level", "time", "msg", "name", "library", "pid", "hostname", "module", "component",
+    "err", "service", "environment", "icon", "iconColor", "msgColor",
   ]);
   const context = Object.entries(record).filter(([k]) => !reserved.has(k));
   if (context.length > 0) {
-    out += `  ${C.darkGray}${C.italic}·${C.reset} ` + context.map(([k, v]) => {
+    out += `  ${C.darkGray}·${C.reset} ` + context.map(([k, v]) => {
       const text = typeof v === "string" ? v : safeStringify(v);
-      const short = text.length > 160 ? `${text.slice(0, 157)}...` : text;
-      return `${C.gray}${k}${C.reset}${C.darkGray}=${colorValue(v)}${short}${C.reset}`;
+      const short = text.length > 80 ? `${text.slice(0, 77)}...` : text;
+      return `${C.gray}${k}${C.reset}${C.darkGray}=${statusColor(v)}${short}${C.reset}`;
     }).join(` ${C.darkGray}·${C.reset} `);
   }
 
+  // Error block
   const err = record["err"];
   if (err !== null && typeof err === "object") {
     const errObj = err as Record<string, unknown>;
     const text = typeof errObj["message"] === "string" ? errObj["message"] : safeStringify(errObj);
-    out += `  ${C.darkGray}err${C.reset}=${C.red}${text}${C.reset}`;
+    out += `  ${C.darkGray}err${C.reset}=${C.redBright}${text}${C.reset}`;
     if (typeof errObj["stack"] === "string") {
       for (const stackLine of errObj["stack"].split("\n")) {
         out += `\n      ${C.dim}${stackLine}${C.reset}`;
       }
     }
   }
-  return `${out}\n`;
-}
 
-/** Pino destination stream that colorizes every line instead of writing JSON. */
-export function createColorizedDestination(): Writable {
-  return new Writable({
-    write(chunk: Buffer | string, _encoding, callback) {
-      process.stdout.write(renderLogLine(String(chunk)));
-      callback();
-    },
-  });
+  return `${out}\n`;
 }
