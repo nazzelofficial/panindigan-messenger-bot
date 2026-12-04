@@ -47,7 +47,7 @@ describe("messenger adapter", () => {
     expect(() => parseAndValidateAppState("not-json")).toThrow(/valid JSON/);
   });
 
-  it("warns about recommended cookies without logging their values", () => {
+  it("warns about optional browser cookies without logging their values", () => {
     const warnings: Array<{ missingCookies?: string[] }> = [];
     const logger = {
       warn: (context: { missingCookies?: string[] }) => warnings.push(context),
@@ -58,7 +58,9 @@ describe("messenger adapter", () => {
       { key: "datr", value: "super-secret-datr" },
     ]);
     parseAndValidateAppState(state, logger);
-    expect(warnings[0]?.missingCookies).toEqual(["sb", "fr", "presence"]);
+    // `presence` is not a standard login cookie and is absent on mobile
+    // browsers (e.g. Quetta) — it must not be flagged as missing.
+    expect(warnings[0]?.missingCookies).toEqual(["sb", "fr"]);
     expect(JSON.stringify(warnings)).not.toContain("super-secret");
   });
 });

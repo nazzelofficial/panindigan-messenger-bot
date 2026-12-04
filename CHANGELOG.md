@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.1.6] - 2026-12-03
 
+### Fixed
+
+- **Mobile cookie exports no longer warn about a missing `presence` cookie.** `presence` is not a standard facebook.com login cookie and is commonly absent on mobile browsers (e.g. Quetta) that are not in desktop-site mode. The optional-cookie check now only looks at `sb` and `fr`, and the message no longer tells mobile users to re-export from a desktop browser. Required cookies remain `c_user`, `xs` and `datr`.
+- **Dependency updated to `panindigan-automate@0.3.9`** for the mobile login fix (client hints now follow the configured User-Agent).
+
 ### Added
 
 - Optional Aiven PostgreSQL support alongside the existing primary PostgreSQL configuration. Configure `databases.postgresql.aiven` (disabled by default), set `AIVEN_POSTGRES_DATABASE_URL`, and place the CA PEM at `ca/ca.pem` (default, gitignored) or override with `AIVEN_POSTGRES_CA_CERT_PATH` / `databases.postgresql.aiven.tls.caCertPath`. `databases.postgresql.failoverToAiven` can fall back to Aiven at startup if the primary PostgreSQL initialization fails. Existing PostgreSQL behavior remains unchanged.

@@ -80,15 +80,17 @@ export function parseAndValidateAppState(raw: string, logger?: AppLogger): Crede
       `FB_APPSTATE is missing required cookies: ${missing.join(", ")}. Re-export the AppState from a logged-in browser session.`,
     );
   }
-  // The library normalizes facebook.com domains itself, but a full browser
-  // export normally carries these additional cookies. Their absence is a
-  // common cause of a desktop page without `fb_dtsg` / `lsd`.
-  const recommended = ["sb", "fr", "presence"];
+  // The library normalizes facebook.com domains itself. `sb` and `fr` are
+  // recommended extras from browser exports, but they are not required for
+  // login. `presence` is intentionally not checked: it is not a standard
+  // facebook.com login cookie and is commonly absent on mobile browsers
+  // (e.g. Quetta) that are not in desktop-site mode.
+  const recommended = ["sb", "fr"];
   const missingRecommended = recommended.filter((name) => !names.has(name));
   if (missingRecommended.length > 0) {
     logger?.warn(
       { missingCookies: missingRecommended, cookieCount: names.size },
-      "AppState lacks recommended browser cookies; re-export the complete jar from a desktop browser if login fails",
+      "AppState lacks optional browser cookies; re-export the complete jar from the browser where you are logged in if login fails",
     );
   }
   return parsed as Credentials;
