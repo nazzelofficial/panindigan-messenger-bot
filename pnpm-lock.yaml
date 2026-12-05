@@ -191,8 +191,8 @@ importers:
         specifier: 10.6.1
         version: 10.6.1
       panindigan-automate:
-        specifier: 0.4.0
-        version: 0.4.0
+        specifier: 0.4.1
+        version: 0.4.1
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -1539,8 +1539,8 @@ packages:
     resolution: {integrity: sha512-LaNjtRWUBY++zB5nE/NwcaoMylSPk+S+ZHNB1TzdbMJMny6dynpAGt7X/tl/QYq3TIeE6nxHppbo2LGymrG5Pw==}
     engines: {node: '>=10'}
 
-  panindigan-automate@0.4.0:
-    resolution: {integrity: sha512-XwPdkIJkCT552pGYJ7zcYr5gkH7smMhQPzj3XNEYR6nWFNL7JB3VOb4r8pZ9juEbDlT+vLDQACy2ig59VpyTYw==}
+  panindigan-automate@0.4.1:
+    resolution: {integrity: sha512-49cCfzMVvRNWKHcxG7yC4B5xZX6xq0kYlCf4jePagBR7iU6l9eaq7fmOp/rodyjPy8UUMFtkIiWHGobrw5LLKQ==}
     engines: {bun: '>=1.1.0', node: '>=22.0.0'}
     hasBin: true
 
@@ -3114,14 +3114,13 @@ snapshots:
     dependencies:
       p-limit: 3.1.0
 
-  panindigan-automate@0.4.0:
+  panindigan-automate@0.4.1:
     dependencies:
       lru-cache: 11.5.4
       mqtt: 5.17.0
       socks: 2.8.11
       tough-cookie: 6.1.0
       undici: 8.14.0
-      winston: 3.19.0
       ws: 8.18.3
       zod: 4.6.7
     transitivePeerDependencies:
