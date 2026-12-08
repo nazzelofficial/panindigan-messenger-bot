@@ -32,7 +32,7 @@
     "fastify": "5.12.8",
     "mongodb": "7.10.0",
     "nodemailer": "10.6.4",
-    "panindigan-automate": "0.4.2",
+    "panindigan-automate": "0.4.3",
     "pg": "8.23.1",
     "redis": "6.4.0",
     "winston": "^3.19.0",
