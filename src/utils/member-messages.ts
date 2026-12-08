@@ -1,22 +1,17 @@
 /**
  * Member-facing notices for join/leave events.
  *
- * These are rendered as ONE short, Messenger-safe card per event so the reply
- * stays adjacent to the activity instead of being split into a wall of text.
- * Every card carries an invisible reference: the library's send idempotency is
- * keyed on thread + exact text with a 24h TTL, so two identical welcomes would
- * otherwise be silently dropped and the bot would look like it ignored them.
+ * These are the text FALLBACK used only when the rendered image card cannot be
+ * delivered (profile-photo fetch or canvas failure), so a membership change is
+ * never silently dropped. They are plain Messenger-safe panels with no hidden
+ * nonce: the library's send idempotency only suppresses identical text within a
+ * 5-second window, which real membership events never fall into.
  */
 
 import { panel, listItem } from "./response.js";
 import { formatDateTime } from "./time.js";
 
 const MAX_NAME = 18;
-
-/** Invisible reference that defeats exact-text dedupe without changing the UI. */
-export function uniqueNotice(text: string, reference: string): string {
-  return `${text}\u200B\u200C${reference}`;
-}
 
 /** Short, readable label for a member when no profile name is available. */
 export function memberLabel(input: string): string {
@@ -27,7 +22,8 @@ export function memberLabel(input: string): string {
   return characters.length > MAX_NAME ? `${characters.slice(0, MAX_NAME - 1).join("")}…` : clean;
 }
 
-function customLines(value: unknown): string[] {
+/** Splits a configured multi-line message into trimmed, non-empty lines. */
+export function customLines(value: unknown): string[] {
   if (typeof value !== "string") return [];
   return value
     .replace(/\r\n/g, "\n")
@@ -42,6 +38,8 @@ export interface WelcomeProfile {
   readonly firstName?: string | null;
   readonly vanity?: string | null;
   readonly profileUrl?: string | null;
+  /** Real Facebook profile photo URL; null when Messenger did not return one. */
+  readonly photoUrl?: string | null;
   readonly isVerified?: boolean;
 }
 
@@ -74,7 +72,6 @@ export interface WelcomeCardInput {
   readonly threadName?: string | null;
   readonly custom?: unknown;
   readonly prefix: string;
-  readonly reference: string;
   /** Epoch ms from the Messenger join event; omitted when unavailable. */
   readonly joinedAt?: number | null;
   /** Live group size from getThread(), excluding the bot account. */
@@ -127,23 +124,19 @@ export function welcomeCard(input: WelcomeCardInput): string {
   const link = profileLink(input.profile);
   if (link) rows.push(["Profile", link]);
 
-  return uniqueNotice(
-    panel({
-      title,
-      tone: "success",
-      subtitle,
-      rows: rows.length > 0 ? rows : undefined,
-      lines,
-      footer: `Type ${input.prefix}help for the command list.`,
-    }),
-    input.reference,
-  );
+  return panel({
+    title,
+    tone: "success",
+    subtitle,
+    rows: rows.length > 0 ? rows : undefined,
+    lines,
+    footer: `Type ${input.prefix}help for the command list.`,
+  });
 }
 
 export interface FarewellCardInput {
   readonly names: readonly string[];
   readonly custom?: unknown;
-  readonly reference: string;
 }
 
 /** Note sent when a member leaves while anti-left is off. */
@@ -156,16 +149,12 @@ export function farewellCard(input: FarewellCardInput): string {
   const lines = configured.length > 0
     ? configured
     : ["Thanks for being here. You will be missed."];
-  return uniqueNotice(
-    panel({ title, tone: "info", lines }),
-    input.reference,
-  );
+  return panel({ title, tone: "info", lines });
 }
 
 export interface ReadCardInput {
   readonly names: readonly string[];
   readonly prefix: string;
-  readonly reference: string;
 }
 
 /** Note sent after anti-left adds a member back. */
@@ -174,15 +163,12 @@ export function readdedCard(input: ReadCardInput): string {
   const title = names.length === 1
     ? `WELCOME BACK, ${names[0]!.toUpperCase()}`
     : "WELCOME BACK, MEMBERS";
-  return uniqueNotice(
-    panel({
-      title,
-      tone: "success",
-      lines: [
-        "Membership is protected here, so I added you back.",
-        listItem("🔧", `Admins can change this with ${input.prefix}antileft off.`),
-      ],
-    }),
-    input.reference,
-  );
+  return panel({
+    title,
+    tone: "success",
+    lines: [
+      "Membership is protected here, so I added you back.",
+      listItem("🔧", `Admins can change this with ${input.prefix}antileft off.`),
+    ],
+  });
 }

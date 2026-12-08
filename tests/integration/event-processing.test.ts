@@ -5,6 +5,7 @@ import { configSchema } from "../../src/config/schema.js";
 import { EventProcessingService } from "../../src/services/event-processing/service.js";
 import type { AutomationService } from "../../src/services/automation/service.js";
 import type { OutboxService } from "../../src/services/outbox/service.js";
+import type { ModerationService } from "../../src/services/moderation/service.js";
 import type { DatabaseBundle } from "../../src/databases/index.js";
 import type { MessengerGateway, IncomingEvent } from "../../src/messenger/client.js";
 import type { AppLogger } from "../../src/logging/logger.js";
@@ -14,11 +15,19 @@ const baseConfig = configSchema.parse(
 );
 
 function harness(
-  options: { antileft?: boolean; welcome?: string; goodbye?: string; profileError?: boolean } = {},
+  options: {
+    antileft?: boolean;
+    welcome?: string;
+    goodbye?: string;
+    profileError?: boolean;
+    /** When true the outbox accepts the rendered PNG instead of refusing it. */
+    imageDelivery?: boolean;
+  } = {},
 ) {
   const config = structuredClone(baseConfig);
   config.modules.automation = true;
   const sent: string[] = [];
+  const images: Buffer[] = [];
   const added: string[] = [];
   const archived: unknown[] = [];
 
@@ -72,6 +81,13 @@ function harness(
       sent.push(text);
       return true;
     },
+    // Returning false mimics a platform that refuses the upload, so the
+    // service falls back to the text card instead of dropping the event.
+    sendImage: async (_thread: string, bytes: Buffer) => {
+      if (!options.imageDelivery) return false;
+      images.push(bytes);
+      return true;
+    },
   } as unknown as OutboxService;
 
   const databases = {
@@ -90,9 +106,13 @@ function harness(
     debug: vi.fn(),
   } as unknown as AppLogger;
 
-  const moderation = { filters: async () => [], addWarning: async () => undefined, recordAction: async () => undefined } as any;
+  const moderation = {
+    filters: async () => [],
+    addWarning: async () => undefined,
+    recordAction: async () => undefined,
+  } as unknown as ModerationService;
   const service = new EventProcessingService(config, databases, automation, gateway, outbox, moderation, logger);
-  return { service, sent, added, archived };
+  return { service, sent, images, added, archived };
 }
 
 const JOIN_TIME = Date.UTC(2026, 11, 3, 14, 30, 0); // 10:30 PM in Asia/Manila
@@ -126,7 +146,7 @@ describe("automatic membership notices", () => {
     expect(sent[0]).toContain("Members: 3 (bot excluded)");
     expect(sent[0]).toContain("List position: #1 of 3");
     expect(sent[0]).not.toContain("Account created"); // no such Messenger data
-    expect(sent[0]).not.toMatch(/[â•”â•â•‘â• â•š]/);
+    expect(sent[0]).not.toMatch(/[╔═║╠╚╗╝╣╩╦]/); // heavy box chars break Messenger
     expect(archived).toHaveLength(1);
   });
 
@@ -135,7 +155,7 @@ describe("automatic membership notices", () => {
     await service.handle(join(["U1"]));
     expect(sent[0]).toContain("WELCOME, ALEX");
     expect(sent[0]).not.toContain("Profile:");
-    expect(sent[0]).not.toContain("âœ“");
+    expect(sent[0]).not.toContain("✓"); // no verified badge without a profile
   });
 
   it("uses the last member's real position and never invents an account date", async () => {
@@ -168,7 +188,7 @@ describe("automatic membership notices", () => {
     expect(sent[0]).toContain("WELCOME BACK, ALEX");
     expect(sent[0]).not.toContain("GOODBYE");
 
-    // The re-add emits a join event of its own â€” it must not get a second card.
+    // The re-add emits a join event of its own — it must not get a second card.
     await service.handle(join(["U1"]));
     expect(sent).toHaveLength(1);
   });
@@ -210,12 +230,23 @@ describe("automatic membership notices", () => {
     expect(sent[1]).toContain("GOODBYE");
   });
 
-  it("uses a unique reference so identical notices are not deduped", async () => {
+  it("keeps notices free of hidden nonces while distinct events still send", async () => {
     const { service, sent } = harness();
     await service.handle(join(["U1"]));
     await service.handle(join(["U2"]));
+    expect(sent).toHaveLength(2);
     expect(sent[0]).not.toBe(sent[1]);
-    expect(sent.every((text) => text.includes("\u200B\u200C"))).toBe(true);
+    // Nothing invisible may reach the chat: no zero-width nonce, ever.
+    expect(sent.every((text) => !/[\u200B-\u200D\uFEFF]/.test(text))).toBe(true);
+  });
+
+  it("delivers the rendered card as an image with no text caption", async () => {
+    const { service, sent, images } = harness({ imageDelivery: true });
+    await service.handle(join(["U1"]));
+    expect(images).toHaveLength(1);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(images[0]!.subarray(0, 8)).toEqual(png);
+    expect(sent).toHaveLength(0); // image only — never a caption
   });
 });
 

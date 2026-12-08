@@ -38,6 +38,11 @@ COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --chown=node:node config.json ./config.json
 COPY --chown=node:node database ./database
 
+# assets/fonts holds the bundled Noto Sans registered by the welcome/goodbye
+# image-card renderer. Alpine ships no system fonts, so without this copy the
+# cards would render blank or tofu text in production.
+COPY --chown=node:node assets ./assets
+
 # data/session holds the persisted Messenger session; backups/ holds JSON
 # snapshots. Both are supplied as volumes by docker-compose.yml.
 RUN mkdir -p data/session backups && chown -R node:node data backups

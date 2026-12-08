@@ -8,11 +8,15 @@ import type { OutboxService } from "../outbox/service.js";
 import type { ModerationService } from "../moderation/service.js";
 import { splitMessage } from "../../utils/text.js";
 import { antiLeftEnabled } from "../../utils/antileft.js";
+import { formatDateTime } from "../../utils/time.js";
+import { panel } from "../../utils/response.js";
+import { renderMemberCard, type MemberCardSpec } from "../../utils/member-card.js";
 import {
   welcomeCard,
   farewellCard,
   readdedCard,
   memberLabel,
+  customLines,
   type WelcomeProfile,
 } from "../../utils/member-messages.js";
 
@@ -100,7 +104,7 @@ export class EventProcessingService {
       if (incoming.kind === "participant_join") {
         await this.#onJoin(incoming.threadId, ids, incoming.timestamp);
       } else {
-        await this.#onLeave(incoming.threadId, ids);
+        await this.#onLeave(incoming.threadId, ids, incoming.timestamp);
       }
       return;
     }
@@ -218,10 +222,29 @@ export class EventProcessingService {
         firstName: user.firstName,
         vanity: user.vanity,
         profileUrl: user.profileUrl,
+        photoUrl: user.photoUrl,
         isVerified: user.isVerified,
       };
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * Renders the PNG card and queues it on the thread outbox. Returns false when
+   * the image could not be rendered or delivered, so the caller can fall back to
+   * a text notice instead of dropping the membership event.
+   */
+  async #sendCard(threadId: string, spec: MemberCardSpec): Promise<boolean> {
+    try {
+      const bytes = await renderMemberCard(spec);
+      return await this.outbox.sendImage(threadId, bytes);
+    } catch (error) {
+      this.logger.warn(
+        { threadId, error: error instanceof Error ? error.message : String(error) },
+        "Could not render or send member card image",
+      );
+      return false;
     }
   }
 
@@ -247,7 +270,7 @@ export class EventProcessingService {
     });
   }
 
-  /** One compact welcome card, queued on the thread outbox so it stays visible. */
+  /** One real image card (background + the joiner's FB photo), text as fallback. */
   async #onJoin(threadId: string, ids: readonly string[], joinedAt: number): Promise<void> {
     if (!this.config.modules.automation) return;
     const members = this.#members(ids, "join", threadId);
@@ -264,22 +287,67 @@ export class EventProcessingService {
       const newest = members.find((id) => memberIds.includes(id));
       const listPosition = newest !== undefined ? memberIds.indexOf(newest) + 1 : undefined;
 
-      await this.outbox.sendSingle(
-        threadId,
-        welcomeCard({
-          names,
-          profile,
-          threadName,
-          custom: settings?.["welcome_message"],
-          prefix: this.config.identity.commandPrefix,
-          reference: `join:${members.join(",")}:${Date.now()}`,
-          joinedAt,
-          memberCount,
-          listPosition,
-          timeZone: this.config.application.timezone,
-        }),
+      const prefix = this.config.identity.commandPrefix;
+      const timeZone = this.config.application.timezone;
+      const displayName = profile?.firstName ?? profile?.name ?? names[0] ?? "New member";
+      const subtitle = threadName
+        ? `Glad you joined ${threadName}.`
+        : "Glad you joined the group.";
+      const configured = customLines(settings?.["welcome_message"]);
+      const bodyLines =
+        configured.length > 0
+          ? configured
+          : ["Say hello so we can get to know you.", "Pinned rules are at the top of the group."];
+
+      // Only values Messenger itself reported — never a guess or a bot timestamp.
+      const meta: Array<readonly [string, string]> = [];
+      if (typeof joinedAt === "number" && Number.isFinite(joinedAt)) {
+        meta.push(["Joined", formatDateTime(joinedAt, timeZone)]);
+      }
+      if (typeof memberCount === "number" && memberCount > 0) {
+        meta.push(["Members", `${memberCount}`]);
+      }
+      if (
+        typeof listPosition === "number" &&
+        listPosition > 0 &&
+        typeof memberCount === "number" &&
+        memberCount > 0
+      ) {
+        meta.push(["Position", `#${listPosition} of ${memberCount}`]);
+      }
+
+      const delivered = await this.#sendCard(threadId, {
+        kind: "welcome",
+        eyebrow: "WELCOME",
+        name: displayName,
+        subtitle,
+        lines: bodyLines,
+        meta,
+        footer: `Type ${prefix}help for the command list.`,
+        photoUrl: profile?.photoUrl ?? null,
+        isVerified: profile?.isVerified === true,
+      });
+
+      if (!delivered) {
+        await this.outbox.sendSingle(
+          threadId,
+          welcomeCard({
+            names,
+            profile,
+            threadName,
+            custom: settings?.["welcome_message"],
+            prefix,
+            joinedAt,
+            memberCount,
+            listPosition,
+            timeZone,
+          }),
+        );
+      }
+      this.logger.info(
+        { threadId, members: members.length, image: delivered },
+        "Welcome notice delivered",
       );
-      this.logger.info({ threadId, members: members.length }, "Welcome notice delivered");
     } catch (error) {
       this.logger.warn(
         { threadId, error: error instanceof Error ? error.message : String(error) },
@@ -288,7 +356,7 @@ export class EventProcessingService {
     }
   }
 
-  async #onLeave(threadId: string, ids: readonly string[]): Promise<void> {
+  async #onLeave(threadId: string, ids: readonly string[], leftAt: number): Promise<void> {
     const members = this.#members(ids, "leave", threadId);
     if (members.length === 0) return;
     try {
@@ -298,8 +366,8 @@ export class EventProcessingService {
       ]);
       const nameById = new Map(members.map((id, index) => [id, names[index] ?? id]));
       const protection = antiLeftEnabled(settings);
-      const restored: string[] = [];
-      const farewells: string[] = [];
+      const restored: Array<{ id: string; name: string }> = [];
+      const farewells: Array<{ id: string; name: string }> = [];
 
       for (const id of members) {
         const name = nameById.get(id) ?? id;
@@ -310,7 +378,7 @@ export class EventProcessingService {
             await this.gateway.addParticipant(threadId, id);
             this.#botReadds.set(`${threadId}:${id}`, Date.now() + MEMBERSHIP_DEDUPE_MS);
             this.#readdAt.set(`${threadId}:${id}`, Date.now() + READ_ADD_COOLDOWN_MS);
-            restored.push(name);
+            restored.push({ id, name });
             if (this.databases.automation) {
               await this.automation
                 .recordRun(threadId, "antileft_readd", { userId: id })
@@ -324,31 +392,65 @@ export class EventProcessingService {
             );
           }
         }
-        farewells.push(name);
+        farewells.push({ id, name });
       }
 
       if (restored.length > 0) {
         await this.outbox.sendSingle(
           threadId,
           readdedCard({
-            names: restored,
+            names: restored.map((entry) => entry.name),
             prefix: this.config.identity.commandPrefix,
-            reference: `readd:${restored.join(",")}:${Date.now()}`,
           }),
         );
         this.logger.info({ threadId, members: restored.length }, "Anti-left restored members");
       }
+
       if (farewells.length > 0) {
         if (!this.config.modules.automation) return;
-        await this.outbox.sendSingle(
-          threadId,
-          farewellCard({
-            names: farewells,
-            custom: settings?.["goodbye_message"],
-            reference: `leave:${farewells.join(",")}:${Date.now()}`,
-          }),
+        const prefix = this.config.identity.commandPrefix;
+        const timeZone = this.config.application.timezone;
+        const configured = customLines(settings?.["goodbye_message"]);
+        const bodyLines =
+          configured.length > 0 ? configured : ["Thanks for being here. You will be missed."];
+
+        // A single leaver gets their real Facebook photo on the card; a batch
+        // leave has no single profile, so the card shows a plain monogram.
+        const profile = farewells.length === 1 ? await this.#profile(farewells[0]!.id) : undefined;
+        const displayName =
+          farewells.length === 1
+            ? (profile?.firstName ?? profile?.name ?? farewells[0]!.name)
+            : "Our members";
+        const meta: Array<readonly [string, string]> = [];
+        if (typeof leftAt === "number" && Number.isFinite(leftAt)) {
+          meta.push(["Left", formatDateTime(leftAt, timeZone)]);
+        }
+
+        const delivered = await this.#sendCard(threadId, {
+          kind: "goodbye",
+          eyebrow: "GOODBYE",
+          name: displayName,
+          subtitle: "It was good having you here.",
+          lines: bodyLines,
+          meta,
+          footer: `Type ${prefix}help for the command list.`,
+          photoUrl: profile?.photoUrl ?? null,
+          isVerified: profile?.isVerified === true,
+        });
+
+        if (!delivered) {
+          await this.outbox.sendSingle(
+            threadId,
+            farewellCard({
+              names: farewells.map((entry) => entry.name),
+              custom: settings?.["goodbye_message"],
+            }),
+          );
+        }
+        this.logger.info(
+          { threadId, members: farewells.length, image: delivered },
+          "Farewell notice delivered",
         );
-        this.logger.info({ threadId, members: farewells.length }, "Farewell notice delivered");
       }
     } catch (error) {
       this.logger.warn(
@@ -394,8 +496,12 @@ export class EventProcessingService {
 
     const groupId = Number(threadId);
     if (!Number.isSafeInteger(groupId)) return false;
-    let filters: unknown[] = [];
-    try { filters = await this.moderation.filters(groupId); } catch { return false; }
+    let filters: unknown[];
+    try {
+      filters = await this.moderation.filters(groupId);
+    } catch {
+      return false;
+    }
     if (filters.length === 0) return false;
 
     const lower = body.toLowerCase();
@@ -420,7 +526,16 @@ export class EventProcessingService {
         : "A warning was recorded.";
     await this.outbox.sendSingle(
       threadId,
-      `âš ï¸ CONTENT GUARD\nâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\nA message containing a blocked word was detected.\nAction: warning recorded\nNote: ${note}\nâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\nAdmins: !contentguard status Â· !filterlist\u200B\u200Ccg:${senderId}:${Date.now()}`,
+      panel({
+        title: "CONTENT GUARD",
+        tone: "warning",
+        lines: [
+          "A message containing a blocked word was detected.",
+          "Action: warning recorded",
+          `Note: ${note}`,
+          `Admins: ${this.config.identity.commandPrefix}contentguard status · ${this.config.identity.commandPrefix}filterlist`,
+        ],
+      }),
     ).catch(() => undefined);
 
     if (action === "kick") {

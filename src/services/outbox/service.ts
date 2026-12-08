@@ -79,12 +79,27 @@ export class OutboxService {
     return this.enqueue(threadId, () => this.sendWithRetry(threadId, text.slice(0, 1900)));
   }
 
+  /**
+   * Queues a rendered image card on the thread outbox. Returns false only when
+   * the platform kept rate-limiting through every retry, so the caller can fall
+   * back to a text notice instead of dropping the event silently.
+   */
+  public async sendImage(threadId: string, bytes: Buffer): Promise<boolean> {
+    return this.enqueue(threadId, () =>
+      this.#sendWithRetry(threadId, () => this.messenger.sendAttachment(threadId, bytes)),
+    );
+  }
+
   private async sendWithRetry(threadId: string, text: string): Promise<boolean> {
+    return this.#sendWithRetry(threadId, () => this.messenger.sendText(threadId, text));
+  }
+
+  async #sendWithRetry(threadId: string, send: () => Promise<unknown>): Promise<boolean> {
     const antiSpam = this.config.rateLimiting.antiSpam;
     const maximumAttempts = 3;
     for (let attempt = 1; attempt <= maximumAttempts; attempt += 1) {
       try {
-        await this.messenger.sendText(threadId, text);
+        await send();
         return true;
       } catch (error) {
         if (!isRateLimitError(error)) throw error;
@@ -111,9 +126,7 @@ export class OutboxService {
     try {
       await this.messenger.sendText(
         threadId,
-        // Unique nonce changes the library's send idempotency hash so a repeated
-        // rate-limit notice isn't deduped and silently dropped.
-        `⏳ Outbound rate limit reached. I paused for ${Math.ceil(cooldownMs / 1000)}s.${partial} Please repeat the command once messaging is available again.\u200B\u200C${Date.now()}`,
+        `⏳ Outbound rate limit reached. I paused for ${Math.ceil(cooldownMs / 1000)}s.${partial} Please repeat the command once messaging is available again.`,
       );
       this.logger.info({ threadId }, "Rate-limit cooldown notice delivered");
     } catch (error) {

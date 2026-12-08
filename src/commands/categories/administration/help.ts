@@ -1,4 +1,9 @@
-import { createCommand, type CommandContext, type CommandResult } from "../../types.js";
+import {
+  createCommand,
+  type CommandCategory,
+  type CommandContext,
+  type CommandResult,
+} from "../../types.js";
 import { panel, listItem } from "../../../utils/response.js";
 
 const CATEGORY_EMOJI: Record<string, string> = {
@@ -15,6 +20,20 @@ const CATEGORY_EMOJI: Record<string, string> = {
   ai: "🤖",
 };
 
+const CATEGORIES: readonly CommandCategory[] = [
+  "administration",
+  "moderation",
+  "information",
+  "utility",
+  "automation",
+  "entertainment",
+  "economy",
+  "leveling",
+  "games",
+  "media",
+  "ai",
+];
+
 export default createCommand(
   {
     name: "help",
@@ -26,6 +45,26 @@ export default createCommand(
       const { loadAllCommands } = await import("../../loader.js");
       const registry = new CommandRegistry();
       for (const command of loadAllCommands(context.config)) registry.register(command);
+      const prefix = context.config.identity.commandPrefix;
+
+      // A category name always wins over a same-named command (for example
+      // "leveling" and "economy"), so `!help leveling` browses the whole
+      // category instead of collapsing to a single command's detail card.
+      if (requested && CATEGORIES.some((category) => category === requested)) {
+        const category = requested as CommandCategory;
+        const list = registry.byCategory(category);
+        const emoji = CATEGORY_EMOJI[category] ?? "▸";
+        return {
+          text: panel({
+            title: category,
+            tone: "info",
+            subtitle: `${emoji} ${list.length} commands · ${prefix}help <command> for usage`,
+            lines: list.map((command) => `▸ ${command.name} — ${command.description}`),
+            footer: `${prefix}help to see every category.`,
+          }),
+        };
+      }
+
       if (requested) {
         const command = registry.resolve(requested);
         if (command) {
@@ -33,7 +72,9 @@ export default createCommand(
           detailRows.push(["Usage", command.usage[0] ?? ""]);
           for (const usage of command.usage.slice(1)) detailRows.push(["", usage]);
           if (command.aliases.length) detailRows.push(["Aliases", command.aliases.join(", ")]);
-          if (command.examples.length) detailRows.push(["Examples", command.examples.slice(0, 2).join(" · ")]);
+          if (command.examples.length) {
+            detailRows.push(["Examples", command.examples.slice(0, 2).join(" · ")]);
+          }
           return {
             text: panel({
               title: command.name,
@@ -44,54 +85,24 @@ export default createCommand(
             }),
           };
         }
-        const byCategory = registry.byCategory(
-          requested as Parameters<typeof registry.byCategory>[0],
-        );
-        if (byCategory.length > 0) {
-          const pageSize = 12;
-          const rawPage = Number.parseInt(context.args.positional[1] ?? "1", 10);
-          const totalPages = Math.max(1, Math.ceil(byCategory.length / pageSize));
-          const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(rawPage, totalPages) : 1;
-          const slice = byCategory.slice((page - 1) * pageSize, page * pageSize);
-          const body = slice.map((c: { name: string; description: string }) => `▸ ${c.name}`);
-          return {
-            text: panel({
-              title: requested.toUpperCase(),
-              tone: "info",
-              subtitle: `${byCategory.length} commands   ·   Page ${page}/${totalPages}`,
-              lines: body,
-              footer: page < totalPages ? `!help ${requested} ${page + 1} for more` : "End of list",
-            }),
-          };
-        }
-        return { text: 'No command or category named "' + requested + '".' };
+        return {
+          text: `No command or category named "${requested}". Type ${prefix}help to browse everything.`,
+        };
       }
-      const categories = [
-        "administration",
-        "moderation",
-        "information",
-        "utility",
-        "automation",
-        "entertainment",
-        "economy",
-        "leveling",
-        "games",
-        "media",
-        "ai",
-      ] as const;
-      const body = categories.map((category) =>
+
+      const body = CATEGORIES.map((category) =>
         listItem(
           CATEGORY_EMOJI[category] ?? "▸",
-          `${category} (${registry.byCategory(category as Parameters<typeof registry.byCategory>[0]).length})`
-        )
+          `${category} (${registry.byCategory(category).length})`,
+        ),
       );
       return {
         text: panel({
           title: "PANINDIGAN COMMANDS",
           tone: "info",
-          subtitle: `Prefix: ${context.config.identity.commandPrefix}  ·  ${registry.size} commands in ${categories.length} categories`,
+          subtitle: `Prefix: ${prefix}  ·  ${registry.size} commands in ${CATEGORIES.length} categories`,
           lines: body,
-          footer: "!help <category> or !help <command> for details",
+          footer: `${prefix}help <category> · ${prefix}help <command>`,
         }),
       };
     },

@@ -7,7 +7,7 @@ import {
   type ThreadInfo,
 } from "panindigan-automate";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { AppConfig, ResolvedSecrets } from "../config/index.js";
 import type { AppLogger } from "../logging/logger.js";
@@ -393,6 +393,13 @@ export class MessengerGateway {
   public async sendText(threadId: string, text: string): Promise<{ messageId: string }> {
     if (!this.client) throw new Error("Messenger client is not connected.");
     const result = await this.client.sendMessage(threadId, { type: "text", body: text });
+    return { messageId: result.messageId };
+  }
+
+  /** Uploads raw bytes (a rendered card, photo, sticker, …) to a thread. */
+  public async sendAttachment(threadId: string, bytes: Buffer): Promise<{ messageId: string }> {
+    if (!this.client) throw new Error("Messenger client is not connected.");
+    const result = await this.client.sendAttachment(threadId, bytes);
     return { messageId: result.messageId };
   }
 

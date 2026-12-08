@@ -4,7 +4,6 @@ import {
   farewellCard,
   readdedCard,
   memberLabel,
-  uniqueNotice,
 } from "../../src/utils/member-messages.js";
 import { antiLeftEnabled, antiLeftStatusCard } from "../../src/utils/antileft.js";
 
@@ -14,21 +13,19 @@ describe("member notice cards", () => {
       names: ["Alex"],
       threadName: "Panindigan",
       prefix: "!",
-      reference: "join:1:2",
     });
     expect(out).toContain("✅ WELCOME, ALEX");
     expect(out).toContain("Glad you joined Panindigan.");
     expect(out).toContain("!help");
     expect(out).not.toMatch(/[╔═║╠╚╗╝╣╩╦]/); // breaks in Messenger
     expect(out).not.toContain("(1/1)"); // never split into parts
-    expect(out).toContain("\u200B\u200Cjoin:1:2"); // defeats exact-text dedupe
+    expect(out).not.toMatch(/[\u200B-\u200D\uFEFF]/); // no hidden nonce in the UI
   });
 
   it("shows real join time, member count and list position, but no invented account date", () => {
     const out = welcomeCard({
       names: ["Alex"],
       prefix: "!",
-      reference: "join:1:2",
       joinedAt: Date.UTC(2026, 11, 3, 14, 30, 0),
       memberCount: 42,
       listPosition: 42,
@@ -39,7 +36,7 @@ describe("member notice cards", () => {
     expect(out).toContain("List position: #42 of 42");
     expect(out).not.toMatch(/Account.created|creation date/i);
 
-    const without = welcomeCard({ names: ["Alex"], prefix: "!", reference: "r" });
+    const without = welcomeCard({ names: ["Alex"], prefix: "!" });
     expect(without).not.toContain("Joined:");
     expect(without).not.toContain("Members:");
     expect(without).not.toContain("List position:");
@@ -55,7 +52,6 @@ describe("member notice cards", () => {
         isVerified: true,
       },
       prefix: "!",
-      reference: "r1",
     });
     expect(out).toContain("WELCOME, ALEX ✓");
     expect(out).toContain("Profile: facebook.com/alex.santos");
@@ -65,7 +61,6 @@ describe("member notice cards", () => {
       names: ["Alex"],
       profile: { vanity: "evil link!", profileUrl: "javascript:alert(1)" },
       prefix: "!",
-      reference: "r2",
     });
     expect(unsafe).not.toContain("Profile:");
     expect(unsafe).not.toContain("javascript");
@@ -76,7 +71,6 @@ describe("member notice cards", () => {
       names: ["Sam"],
       custom: "Welcome in!\nLine two stays on its own line.",
       prefix: "!",
-      reference: "join:3:4",
     });
     expect(out).toContain("Welcome in!");
     expect(out).toContain("Line two stays on its own line.");
@@ -84,21 +78,21 @@ describe("member notice cards", () => {
   });
 
   it("sends a short farewell and a re-add notice", () => {
-    const bye = farewellCard({ names: ["Alex"], reference: "leave:1" });
+    const bye = farewellCard({ names: ["Alex"] });
     expect(bye).toContain("GOODBYE, ALEX");
     expect(bye).toContain("You will be missed.");
 
-    const back = readdedCard({ names: ["Alex"], prefix: "!", reference: "readd:1" });
+    const back = readdedCard({ names: ["Alex"], prefix: "!" });
     expect(back).toContain("WELCOME BACK, ALEX");
     expect(back).toContain("added you back");
     expect(back).toContain("!antileft off");
   });
 
-  it("formats numeric ids and invisible references safely", () => {
+  it("formats numeric ids safely and never leaks zero-width characters", () => {
     expect(memberLabel("61596880191204")).toBe("Member 1204");
     expect(memberLabel("")).toBe("Member");
     expect(memberLabel("A".repeat(40)).length).toBeLessThanOrEqual(18);
-    expect(uniqueNotice("text", "ref")).toBe("text\u200B\u200Cref");
+    expect(memberLabel("\u200B\u200C61596880191204")).toBe("Member 1204");
   });
 });
 
