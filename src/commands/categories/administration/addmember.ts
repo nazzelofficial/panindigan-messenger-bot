@@ -16,10 +16,13 @@ export default createCommand(
         };
       const thread = await context.messenger.getThread(context.threadId);
       const botId = context.messenger.currentUserId;
-      const callerIsGroupAdmin = thread?.adminIDs?.includes(context.senderId) ?? false;
-      const botIsGroupAdmin = thread?.adminIDs?.includes(botId) ?? false;
+      const adminIDs = thread?.adminIDs;
+      const callerIsGroupAdmin = adminIDs?.includes(context.senderId) ?? false;
+      const botIsGroupAdmin = adminIDs?.includes(botId);
       if (!context.services.permissions.isAdmin(context.senderId) && !callerIsGroupAdmin)
         return { text: "You need administrator permission in this group to add members." };
+      // Only block when admin IDs are known and the bot is definitely not an admin.
+      // Some thread fetches may omit adminIDs; in that case let Messenger decide.
       if (botIsGroupAdmin === false)
         return {
           text: "The bot account is not an administrator of this group and cannot add members here.",
