@@ -18,6 +18,7 @@ const config = configSchema.parse(
 function harness(active: boolean, overrides: {
   cooldownResult?: { allowed: boolean; remainingMs: number };
   antiSpamResult?: { allowed: boolean; delayMs: number; count: number };
+  cacheError?: boolean;
 } = {}) {
   const sent: string[] = [];
   const executed: string[] = [];
@@ -57,7 +58,10 @@ function harness(active: boolean, overrides: {
     },
     antiSpam: { evaluate: async () => overrides.antiSpamResult ?? ({ allowed: true, delayMs: 0, count: 1 }) },
     cache: {
-      get: async () => undefined,
+      get: async () => {
+        if (overrides.cacheError) throw new Error("Redis is closed");
+        return undefined;
+      },
       set: async () => undefined,
       delete: async () => undefined,
     },
@@ -141,6 +145,16 @@ describe("central command pipeline", () => {
     expect(outcome.success).toBe(false);
     expect(executed).toHaveLength(0);
     expect(sent.join(" ")).toContain("Please wait");
+    // The wait must be readable: a sub-minute cooldown used to collapse into
+    // "less than a minute", which made cooldowns look like they never fired.
+    expect(sent.join(" ")).toContain("3 seconds");
+  });
+
+  it("still executes the command when the runtime prefix lookup fails", async () => {
+    const { dispatcher, executed } = harness(false, { cacheError: true });
+    const outcome = await dispatcher.handle(event("!balance"));
+    expect(executed).toContain("balance");
+    expect(outcome.success).toBe(true);
   });
 
   it("shows a visible slow-down message when anti-spam denies", async () => {
@@ -165,7 +179,9 @@ describe("central command pipeline", () => {
     expect(first.sent).toHaveLength(1);
     expect(second.sent).toHaveLength(1);
     expect(first.sent[0]).not.toBe(second.sent[0]);
-    expect(first.sent[0]).toContain("less than a minute");
+    // A 3-second wait must read as a real wait, not as the old
+    // "less than a minute" that made cooldowns look unenforced.
+    expect(first.sent[0]).toContain("3 seconds");
     expect(second.sent[0]).toContain("2 minutes");
     // No zero-width characters and no message-id suffix may reach the chat.
     expect(first.sent[0]).not.toMatch(/[\u200B-\u200D\uFEFF]/);

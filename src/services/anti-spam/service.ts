@@ -1,6 +1,13 @@
 import type { AppConfig } from "../../config/index.js";
 import type { DatabaseBundle } from "../../databases/index.js";
 import type { AppLogger } from "../../logging/logger.js";
+import { withTimeout } from "../../utils/promise.js";
+
+/**
+ * Redis queues commands while it reconnects (its offline queue is enabled), so
+ * a stalled Redis would otherwise hold the reply path instead of throttling it.
+ */
+const REDIS_TIMEOUT_MS = 2_000;
 
 export interface AntiSpamResult {
   allowed: boolean;
@@ -22,11 +29,24 @@ export class AntiSpamService {
       return { allowed: true, delayMs: 0, count: 0 };
     }
     const key = this.databases.redis.keys.antiSpam(`${userId}:${threadId}`);
-    const result = await this.databases.rateLimiter.allow(
-      key,
-      settings.observationWindowMs,
-      settings.maximumMessages,
-    );
+    const result = await withTimeout(
+      this.databases.rateLimiter.allow(
+        key,
+        settings.observationWindowMs,
+        settings.maximumMessages,
+      ),
+      REDIS_TIMEOUT_MS,
+      "anti-spam evaluation timed out",
+    ).catch((error: unknown) => {
+      // Fail open so a stalled Redis cannot freeze the reply path; the sliding
+      // window resumes as soon as Redis answers again.
+      this.logger.warn(
+        { userId, threadId, error: error instanceof Error ? error.message.slice(0, 200) : String(error) },
+        "Anti-spam state unreadable; allowing the message",
+      );
+      return null;
+    });
+    if (result === null) return { allowed: true, delayMs: 0, count: 0 };
     if (result.allowed) return { allowed: true, delayMs: 0, count: result.count };
 
     const overage = Math.max(1, result.count - settings.maximumMessages + 1);

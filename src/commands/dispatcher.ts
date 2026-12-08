@@ -7,6 +7,14 @@ import { parseCommandBody } from "./parser.js";
 import type { CommandContext, CommandResult, PermissionLevel } from "./types.js";
 import { CommandRegistry } from "./registry.js";
 import { formatDuration } from "../utils/time.js";
+import { withTimeout } from "../utils/promise.js";
+
+/**
+ * The runtime prefix lives in the shared cache. Redis is configured with its
+ * offline queue enabled, so a wedged cache would otherwise block the command
+ * before it ever reaches the reply path; 2s is far beyond a healthy read.
+ */
+const PREFIX_LOOKUP_TIMEOUT_MS = 2_000;
 
 export interface DispatchOutcome {
   handled: boolean;
@@ -57,7 +65,15 @@ export class CommandDispatcher {
       this.config.security.maximumConcurrentCommands,
     );
     if (this.inFlight >= concurrencyLimit) {
-      this.logger.warn("Command concurrency limit reached; event ignored");
+      this.logger.warn(
+        {
+          kind: incoming.kind,
+          threadId: "event" in incoming ? (incoming.event as { threadId?: string }).threadId : undefined,
+          inFlight: this.inFlight,
+          limit: concurrencyLimit,
+        },
+        "Command concurrency limit reached; event ignored",
+      );
       return { handled: false, success: true, durationMs: 0 };
     }
     this.inFlight += 1;
@@ -93,7 +109,21 @@ export class CommandDispatcher {
       return { handled: false, success: true, durationMs: 0 };
     }
 
-    const runtimePrefix = await this.services.cache.get<string>("runtime:prefix");
+    let runtimePrefix: string | undefined;
+    try {
+      runtimePrefix = await withTimeout(
+        this.services.cache.get<string>("runtime:prefix"),
+        PREFIX_LOOKUP_TIMEOUT_MS,
+        "runtime prefix lookup timed out",
+      );
+    } catch (error) {
+      // The configured prefix always parses; a slow or unreachable cache must
+      // never be the reason a command gets no response.
+      this.logger.warn(
+        { error: error instanceof Error ? error.message.slice(0, 200) : String(error) },
+        "Runtime prefix lookup failed; using the configured prefix",
+      );
+    }
     const prefix =
       runtimePrefix && runtimePrefix.length > 0
         ? runtimePrefix
@@ -346,7 +376,12 @@ export class CommandDispatcher {
     try {
       await this.services.outbox.sendChunked(threadId, text);
     } catch (error) {
-      this.logger.warn({ error: this.errorMessage(error) }, "Failed to send command response");
+      // Error, not warn: a dropped response is exactly the failure the
+      // operator needs to see in the logs, with the thread it happened in.
+      this.logger.error(
+        { threadId, error: this.errorMessage(error) },
+        "Command response could not be sent",
+      );
     }
   }
 

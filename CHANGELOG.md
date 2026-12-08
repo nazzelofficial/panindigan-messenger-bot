@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.8] - 2026-12-08
+
+### Fixed
+
+- Cooldown feedback was unreadable. Any wait shorter than a minute was printed as "less than a minute", so every command cooldown looked like it was never enforced. Durations under a minute now render in seconds, and the cooldown, slow-down, economy-lock and cooldown-list replies show the real wait.
+- A reply could be delayed or lost when an auxiliary dependency was slow. Message archiving and de-duplication are now bounded and best effort: when MongoDB or Redis does not answer within three seconds the response is still sent, and the miss is logged instead of aborting the message.
+- The runtime prefix lookup no longer blocks command dispatch. If the shared cache does not answer within two seconds, the configured prefix is used and the failure is logged.
+- Cooldown and anti-spam checks now settle within two seconds when Redis is unavailable. Cooldowns fail closed and anti-spam fails open, matching their existing behaviour when Redis is absent, so a stalled Redis can no longer freeze command handling.
+- Guard denials from the library, including hourly and daily send caps, per-thread caps and the concurrency bound, now take the retry and notice path instead of dropping the reply with only a log line.
+- A failure before dispatch is now logged with its event kind, thread and reason instead of surfacing as an unhandled rejection while the chat sees nothing.
+- Console logs no longer appear as raw JSON. The bot logger renders colorized, human-readable lines, and plain text log lines are never emitted as JSON.
+
+### Changed
+
+- A command response that cannot be sent is now logged as an error with the thread it failed in, so a missing reply is diagnosable from the logs.
+- The concurrency guard now records the event kind, thread and current load when it ignores an event.
+- Logging defaults to colorized output (`usePrettyOutput` is enabled), so bot and library logs stay readable and distinct in the console.
+
 ## [0.1.7] - 2026-12-08
 
 ### Added

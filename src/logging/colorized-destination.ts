@@ -57,6 +57,7 @@ const MODULE_COLOR: Record<string, string> = {
 
 // Visible length of a string with ANSI codes stripped.
 function visibleLen(text: string): number {
+  // eslint-disable-next-line no-control-regex -- ANSI escape sequences are intentionally matched.
   return text.replace(/\x1b\[[0-9;]*m/g, "").length;
 }
 
@@ -100,19 +101,8 @@ function safeStringify(value: unknown): string {
   }
 }
 
-/** Renders one structured JSON log record into the clean console format. */
-export function renderLogLine(line: string): string {
-  const trimmed = line.trim();
-  if (trimmed === "") return "";
-
-  let record: Record<string, unknown>;
-  try {
-    record = JSON.parse(trimmed) as Record<string, unknown>;
-  } catch {
-    // Not JSON — print as a plain message with timestamp.
-    return `${C.darkGray}${clock12(Date.now())}${C.reset}  ${C.white}${line}${C.reset}\n`;
-  }
-
+/** Renders one structured log record into the clean console format. */
+export function renderLogRecord(record: Record<string, unknown>): string {
   const level = typeof record["level"] === "number" ? (record["level"] as number) : 30;
   const sev = (SEVERITY[level] ?? SEVERITY[30])!;
   const icon = typeof record["icon"] === "string" ? (record["icon"] as string) : sev.icon;
@@ -162,5 +152,18 @@ export function renderLogLine(line: string): string {
     }
   }
 
-  return `${out}\n`;
+  return out;
+}
+
+/** Renders a raw log line. JSON lines are parsed; plain text is rendered cleanly (never as raw JSON). */
+export function renderLogLine(line: string): string {
+  const trimmed = line.trim();
+  if (trimmed === "") return "";
+  try {
+    const record = JSON.parse(trimmed) as Record<string, unknown>;
+    if (record && typeof record === "object") return renderLogRecord(record);
+  } catch {
+    // Not JSON - render as a plain message.
+  }
+  return `${C.darkGray}${clock12(Date.now())}${C.reset}  ${C.white}${trimmed}${C.reset}`;
 }

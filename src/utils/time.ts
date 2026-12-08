@@ -116,9 +116,23 @@ export function formatTime(epochMs: number, timeZone: string = DEFAULT_TIMEZONE)
   }).format(new Date(epochMs));
 }
 
+/**
+ * Formats a duration for user-facing text.
+ *
+ * Sub-minute values are the common case for command cooldowns, anti-spam waits
+ * and economy locks. They are rendered in seconds: the previous implementation
+ * only counted days/hours/minutes, so every cooldown under a minute collapsed
+ * into the meaningless phrase "less than a minute" and the cooldown looked
+ * like it was not enforced at all.
+ */
 export function formatDuration(milliseconds: number): string {
   if (milliseconds <= 0) return "less than a minute";
   const totalMinutes = Math.floor(milliseconds / 60_000);
+  if (totalMinutes === 0) {
+    const totalSeconds = Math.ceil(milliseconds / 1000);
+    if (totalSeconds >= 60) return "1 minute";
+    return `${totalSeconds} second${totalSeconds === 1 ? "" : "s"}`;
+  }
   const days = Math.floor(totalMinutes / 1440);
   const hours = Math.floor((totalMinutes % 1440) / 60);
   const minutes = totalMinutes % 60;

@@ -306,7 +306,7 @@
   },
   "logging": {
     "minimumLevel": "info",
-    "usePrettyOutput": false,
+    "usePrettyOutput": true,
     "redactSensitiveValues": true
   },
   "security": {

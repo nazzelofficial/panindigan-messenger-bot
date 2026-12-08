@@ -1,6 +1,6 @@
 ﻿import winston from "winston";
 import type { AppConfig } from "../config/index.js";
-import { renderLogLine } from "./colorized-destination.js";
+import { renderLogRecord } from "./colorized-destination.js";
 
 type LogFn = (...args: unknown[]) => AppLogger;
 
@@ -57,11 +57,15 @@ function wrap(logger: winston.Logger): AppLogger {
     } else if (args.length >= 2) {
       const [a, b, ...rest] = args;
       if (a && typeof a === "object" && typeof b === "string") {
-        logger.log(level, b, a as Record<string, unknown>, ...rest);
+        logger.log(level, b, a as Record<string, unknown>);
+        for (const extra of rest) {
+          if (extra !== undefined) logger.log(level, String(extra));
+        }
       } else if (typeof a === "string") {
-        logger.log(level, a, ...(b !== undefined ? [b] : []), ...rest);
+        const tail = [b, ...rest].filter((v) => v !== undefined).map((v) => (typeof v === "string" ? v : JSON.stringify(v)));
+        logger.log(level, tail.length > 0 ? `${a} ${tail.join(" ")}` : a);
       } else {
-        logger.log(level, String(a), b as any, ...rest);
+        logger.log(level, [a, b, ...rest].map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" "));
       }
     } else {
       logger.log(level, "");
@@ -96,20 +100,25 @@ export function createLogger(config: AppConfig): AppLogger {
     format: winston.format.combine(
       winston.format.timestamp(),
       winston.format.printf((info) => {
-        const { timestamp, level, message, splat, ...rest } = info as Record<string, unknown>;
+        const { timestamp, level, message, ...rest } = info as Record<string, unknown>;
+        // Winston stores extra splat arguments under Symbol("splat"); drop it so
+        // it never leaks into the rendered output.
+        delete (rest as Record<string | symbol, unknown>)[Symbol.for("splat")];
         let meta = rest;
         if (config.logging.redactSensitiveValues) meta = redactValue(meta) as Record<string, unknown>;
         const lvl = typeof level === "string" ? level : "info";
-        const pinoLike = {
+        const record: Record<string, unknown> = {
           time: typeof timestamp === "string" ? Date.parse(timestamp) : Date.now(),
           level: lvl === "fatal" ? 60 : lvl === "error" ? 50 : lvl === "warn" ? 40 : lvl === "info" ? 30 : lvl === "debug" ? 20 : 10,
           msg: typeof message === "string" ? message : String(message ?? ""),
           ...meta,
         };
-        return renderLogLine(JSON.stringify(pinoLike));
+        // Always render as a colorized human-readable line (never raw JSON).
+        return renderLogRecord(record);
       }),
     ),
-    transports: [new winston.transports.Console({ stderrLevels: ["fatal", "error"] })],
+    // Route everything through stdout so the renderer controls the format.
+    transports: [new winston.transports.Console({ stderrLevels: [] })],
   });
 
   return wrap(base);

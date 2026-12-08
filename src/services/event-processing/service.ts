@@ -9,6 +9,7 @@ import type { ModerationService } from "../moderation/service.js";
 import { splitMessage } from "../../utils/text.js";
 import { antiLeftEnabled } from "../../utils/antileft.js";
 import { formatDateTime } from "../../utils/time.js";
+import { withTimeout } from "../../utils/promise.js";
 import { panel } from "../../utils/response.js";
 import { renderMemberCard, type MemberCardSpec } from "../../utils/member-card.js";
 import {
@@ -24,6 +25,23 @@ const MEMBERSHIP_DEDUPE_MS = 60_000;
 const READ_ADD_COOLDOWN_MS = 5 * 60_000;
 const REMOVAL_SUPPRESSION_MS = 2 * 60_000;
 const NAME_CACHE_MS = 6 * 60 * 60_000;
+/**
+ * De-duplication and archiving are bookkeeping, not the reply itself. Both are
+ * bounded so an unreachable Redis or MongoDB can never hold a command response
+ * hostage: MongoDB alone allows 10s of server selection before it throws, and
+ * Redis is configured with its offline queue enabled, which never gives up.
+ */
+const AUXILIARY_TIMEOUT_MS = 3_000;
+
+/** Best-effort thread id for log context; membership events carry it directly. */
+function threadIdOf(incoming: IncomingEvent): string | undefined {
+  if ("threadId" in incoming) return incoming.threadId;
+  if ("event" in incoming) {
+    const threadId = (incoming.event as { threadId?: unknown }).threadId;
+    return typeof threadId === "string" ? threadId : undefined;
+  }
+  return undefined;
+}
 
 /** Validates, de-duplicates and routes incoming Messenger activity. */
 export class EventProcessingService {
@@ -64,6 +82,25 @@ export class EventProcessingService {
   }
 
   public async handle(incoming: IncomingEvent): Promise<void> {
+    try {
+      await this.#route(incoming);
+    } catch (error) {
+      // The gateway fires these handlers without awaiting them, so an error
+      // escaping here used to surface only as an unhandled rejection while the
+      // chat saw no reply at all. Log it with context so a missed response is
+      // diagnosable instead of silent.
+      this.logger.error(
+        {
+          kind: incoming.kind,
+          threadId: threadIdOf(incoming),
+          error: error instanceof Error ? error.message.slice(0, 300) : String(error),
+        },
+        "Event handling failed before a response could be sent",
+      );
+    }
+  }
+
+  async #route(incoming: IncomingEvent): Promise<void> {
     if (incoming.kind === "message" || incoming.kind === "message_reply") {
       const event = incoming.event;
       if (!event.messageId || !event.threadId || !event.senderId) return;
@@ -72,13 +109,7 @@ export class EventProcessingService {
       if (this.config.security.deduplicateIncomingEvents) {
         if (!(await this.#claimDedupe(event.messageId))) return;
       }
-      await this.databases.archive?.archiveMessage({
-        messageId: event.messageId,
-        threadId: event.threadId,
-        senderId: event.senderId,
-        body: event.body,
-        attachments: event.attachments ? [...event.attachments] : [],
-      });
+      await this.#archiveMessage(event.messageId, event.threadId, event.senderId, event.body, event.attachments);
       const isCommand = event.body?.startsWith(this.config.identity.commandPrefix) ?? false;
       if (!isCommand && this.config.modules.leveling && !event.isSelf) {
         await this.awardParticipationXp(event.senderId).catch((error: unknown) => {
@@ -130,7 +161,51 @@ export class EventProcessingService {
   async #claimDedupe(eventId: string): Promise<boolean> {
     if (!this.databases.redis) return true;
     const key = this.databases.redis.keys.dedupe(eventId);
-    return this.databases.redis.set(key, "1", { ttlMs: 10 * 60_000, nx: true });
+    try {
+      return await withTimeout(
+        this.databases.redis.set(key, "1", { ttlMs: 10 * 60_000, nx: true }),
+        AUXILIARY_TIMEOUT_MS,
+        "de-duplication claim timed out",
+      );
+    } catch (error) {
+      // Dropping a duplicate is recoverable; dropping the reply is not, so an
+      // unavailable Redis degrades to processing the event.
+      this.logger.warn(
+        { eventId, error: error instanceof Error ? error.message.slice(0, 200) : String(error) },
+        "De-duplication unavailable; processing the event anyway",
+      );
+      return true;
+    }
+  }
+
+  /** Archiving is best effort and must never delay or cancel a reply. */
+  async #archiveMessage(
+    messageId: string,
+    threadId: string,
+    senderId: string,
+    body: string | null,
+    attachments: readonly unknown[] | undefined,
+  ): Promise<void> {
+    const archive = this.databases.archive;
+    if (!archive || typeof archive.archiveMessage !== "function") return;
+    try {
+      await withTimeout(
+        archive.archiveMessage({
+          messageId,
+          threadId,
+          senderId,
+          body,
+          attachments: attachments ? [...attachments] : [],
+        }),
+        AUXILIARY_TIMEOUT_MS,
+        "message archiving timed out",
+      );
+    } catch (error) {
+      this.logger.warn(
+        { messageId, threadId, error: error instanceof Error ? error.message.slice(0, 200) : String(error) },
+        "Could not archive message; the response was still sent",
+      );
+    }
   }
 
   /** Delta streams can repeat the same membership change; absorb duplicates. */

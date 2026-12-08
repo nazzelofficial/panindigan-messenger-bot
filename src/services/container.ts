@@ -48,7 +48,7 @@ export class Services {
     this.users = databases.users;
     this.cache = databases.cache ?? new MemoryCache(config.cache.maximumEntries);
     this.permissions = new PermissionsService(config, databases.users, databases.audit, logger);
-    this.cooldowns = new CooldownService(config, databases);
+    this.cooldowns = new CooldownService(config, databases, logger);
     this.antiSpam = new AntiSpamService(config, databases, logger);
     this.alerts = new AlertService(config, secrets, logger);
     this.outbox = new OutboxService(config, databases, messenger, logger);

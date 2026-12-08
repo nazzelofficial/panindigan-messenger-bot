@@ -10,7 +10,13 @@ function delay(milliseconds: number): Promise<void> {
 
 function isRateLimitError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  return /rate.?limit|too many requests|account protection|halted/i.test(error.message);
+  // Matches both the platform's own wording and the library's Stealth Guard
+  // denials (hourly/daily caps, per-thread caps, concurrency bound). Those are
+  // window-based and recover on their own, so they must take the visible
+  // retry-and-notice path instead of throwing into a silent log line.
+  return /rate.?limit|too many requests|account protection|halted|cap reached|concurrent requests/i.test(
+    error.message,
+  );
 }
 
 /**

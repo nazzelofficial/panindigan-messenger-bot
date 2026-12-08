@@ -30,6 +30,18 @@ describe("time utilities", () => {
     expect(formatDuration(90 * 60 * 1000)).toBe("1 hour 30 minutes");
   });
 
+  it("renders sub-minute durations in seconds so cooldowns are readable", () => {
+    // Regression: every command cooldown (300ms–3000ms) used to print
+    // "less than a minute", which made cooldown enforcement invisible.
+    expect(formatDuration(1000)).toBe("1 second");
+    expect(formatDuration(1500)).toBe("2 seconds");
+    expect(formatDuration(300)).toBe("1 second");
+    expect(formatDuration(5000)).toBe("5 seconds");
+    expect(formatDuration(59_001)).toBe("1 minute");
+    expect(formatDuration(60_000)).toBe("1 minute");
+    expect(formatDuration(0)).toBe("less than a minute");
+  });
+
   it("matches a five-field cron expression", () => {
     const schedule = parseCron("0 22 * * *");
     expect(

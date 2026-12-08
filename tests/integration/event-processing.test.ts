@@ -8,6 +8,7 @@ import type { OutboxService } from "../../src/services/outbox/service.js";
 import type { ModerationService } from "../../src/services/moderation/service.js";
 import type { DatabaseBundle } from "../../src/databases/index.js";
 import type { MessengerGateway, IncomingEvent } from "../../src/messenger/client.js";
+import type { CommandDispatcher } from "../../src/commands/dispatcher.js";
 import type { AppLogger } from "../../src/logging/logger.js";
 
 const baseConfig = configSchema.parse(
@@ -22,6 +23,8 @@ function harness(
     profileError?: boolean;
     /** When true the outbox accepts the rendered PNG instead of refusing it. */
     imageDelivery?: boolean;
+    /** When true message archiving throws, as it does when MongoDB is down. */
+    archiveFailure?: boolean;
   } = {},
 ) {
   const config = structuredClone(baseConfig);
@@ -96,6 +99,9 @@ function harness(
       archiveEvent: async (...args: unknown[]) => {
         archived.push(args);
       },
+      archiveMessage: async () => {
+        if (options.archiveFailure) throw new Error("MongoDB is unavailable");
+      },
     },
   } as unknown as DatabaseBundle;
 
@@ -112,7 +118,7 @@ function harness(
     recordAction: async () => undefined,
   } as unknown as ModerationService;
   const service = new EventProcessingService(config, databases, automation, gateway, outbox, moderation, logger);
-  return { service, sent, images, added, archived };
+  return { service, sent, images, added, archived, logger };
 }
 
 const JOIN_TIME = Date.UTC(2026, 11, 3, 14, 30, 0); // 10:30 PM in Asia/Manila
@@ -130,6 +136,21 @@ const leave = (ids: readonly string[]): IncomingEvent => ({
   removedIds: ids,
   timestamp: JOIN_TIME,
   removedBy: "U2",
+});
+const message = (body: string): IncomingEvent => ({
+  kind: "message",
+  event: {
+    type: "message",
+    messageId: "msg-1",
+    threadId: "t1",
+    senderId: "U1",
+    isGroup: true,
+    body,
+    attachments: [],
+    mentions: [],
+    isSelf: false,
+    timestamp: Date.now(),
+  },
 });
 
 describe("automatic membership notices", () => {
@@ -247,6 +268,44 @@ describe("automatic membership notices", () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(images[0]!.subarray(0, 8)).toEqual(png);
     expect(sent).toHaveLength(0); // image only — never a caption
+  });
+});
+
+describe("message dispatch resilience", () => {
+  function withDispatcher(service: EventProcessingService, behaviour?: () => Promise<void>) {
+    const dispatched: string[] = [];
+    service.setDispatcher({
+      handle: async () => {
+        if (behaviour) await behaviour();
+        dispatched.push("handled");
+        return { handled: true, success: true, durationMs: 1 };
+      },
+    } as unknown as CommandDispatcher);
+    return dispatched;
+  }
+
+  it("still dispatches the command when message archiving fails", async () => {
+    const { service, logger } = harness({ archiveFailure: true });
+    const dispatched = withDispatcher(service);
+    await service.handle(message("!balance"));
+    expect(dispatched).toEqual(["handled"]);
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it("still dispatches the command when the archive repository is absent", async () => {
+    const { service } = harness();
+    const dispatched = withDispatcher(service);
+    await service.handle(message("!balance"));
+    expect(dispatched).toEqual(["handled"]);
+  });
+
+  it("logs a dispatcher failure instead of rejecting the handler", async () => {
+    const { service, logger } = harness();
+    withDispatcher(service, async () => {
+      throw new Error("command pipeline exploded");
+    });
+    await expect(service.handle(message("!balance"))).resolves.toBeUndefined();
+    expect(logger.error).toHaveBeenCalled();
   });
 });
 

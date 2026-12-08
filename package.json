@@ -1,9 +1,9 @@
 {
   "name": "panindigan-messenger-bot",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
-  "description": "Panindigan Messenger Bot — modular Messenger automation service.",
+  "description": "Panindigan Messenger Bot â€” modular Messenger automation service.",
   "license": "LICENSED",
   "engines": {
     "node": ">=22.0.0",

@@ -1,18 +1,28 @@
 import type { AppConfig } from "../../config/index.js";
 import type { DatabaseBundle } from "../../databases/index.js";
 import type { CommandDefinition } from "../../commands/types.js";
+import type { AppLogger } from "../../logging/logger.js";
 import { formatDuration } from "../../utils/time.js";
+import { withTimeout } from "../../utils/promise.js";
 
 export interface CooldownResult {
   allowed: boolean;
   remainingMs: number;
 }
 
+/**
+ * Redis keeps commands queued while it reconnects (its offline queue is
+ * enabled), so an unreachable Redis would otherwise stall dispatch instead of
+ * reporting a cooldown. A healthy round-trip is a few milliseconds.
+ */
+const REDIS_TIMEOUT_MS = 2_000;
+
 /** Redis-backed cooldowns with an explicit fail-closed policy. */
 export class CooldownService {
   public constructor(
     private readonly config: AppConfig,
     private readonly databases: DatabaseBundle,
+    private readonly logger?: AppLogger,
   ) {}
 
   public async check(key: string, cooldownMs: number): Promise<CooldownResult> {
@@ -21,7 +31,16 @@ export class CooldownService {
       // Abuse prevention must not silently disappear when Redis is down.
       return { allowed: false, remainingMs: cooldownMs };
     }
-    return this.databases.cooldowns.check(key, cooldownMs);
+    try {
+      return await withTimeout(
+        this.databases.cooldowns.check(key, cooldownMs),
+        REDIS_TIMEOUT_MS,
+        "cooldown check timed out",
+      );
+    } catch {
+      // Fail closed, consistently with the missing-Redis case above.
+      return { allowed: false, remainingMs: cooldownMs };
+    }
   }
 
   public async acquire(key: string, cooldownMs: number): Promise<CooldownResult> {
@@ -29,7 +48,16 @@ export class CooldownService {
     if (!this.databases.redis || !this.databases.cooldowns) {
       return { allowed: false, remainingMs: cooldownMs };
     }
-    return this.databases.cooldowns.acquire(key, cooldownMs);
+    try {
+      return await withTimeout(
+        this.databases.cooldowns.acquire(key, cooldownMs),
+        REDIS_TIMEOUT_MS,
+        "cooldown acquisition timed out",
+      );
+    } catch {
+      // Fail closed: a stalled Redis must not read as "cooldown disabled".
+      return { allowed: false, remainingMs: cooldownMs };
+    }
   }
 
   public async checkCommand(
@@ -65,14 +93,33 @@ export class CooldownService {
     // release the ones we just took and report the longest remaining wait.
     const acquired: string[] = [];
     let longest = 0;
-    for (const check of checks) {
-      if (check.ms <= 0) continue;
-      const result = await this.acquire(check.key, check.ms);
-      if (result.allowed) {
-        acquired.push(check.key);
-      } else {
-        longest = Math.max(longest, result.remainingMs);
-      }
+    const store = this.databases.cooldowns;
+    try {
+      await withTimeout(
+        (async () => {
+          for (const check of checks) {
+            if (check.ms <= 0) continue;
+            const result = await this.acquire(check.key, check.ms);
+            if (result.allowed) {
+              acquired.push(check.key);
+            } else {
+              longest = Math.max(longest, result.remainingMs);
+            }
+          }
+        })(),
+        REDIS_TIMEOUT_MS,
+        "cooldown acquisition timed out",
+      );
+    } catch {
+      // Release whatever was taken (best effort — every key also carries its
+      // own TTL) and fail closed: the dispatcher still answers with a visible
+      // "Please wait" message instead of silently running the command.
+      for (const key of acquired) void store?.release(key).catch(() => undefined);
+      this.logger?.warn(
+        { keys: checks.length },
+        "Cooldown state unreadable; treating the command as cooldown-blocked",
+      );
+      return { allowed: false, remainingMs: this.config.commands.defaultCooldownMs };
     }
     if (longest > 0) {
       // Roll back the keys this call acquired — otherwise a denied command
